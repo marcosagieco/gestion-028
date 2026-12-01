@@ -1345,6 +1345,44 @@ async function main() {
     op.stockNicotinaTexto = stockAntes;
   }
 
+  // ── stock público para la web de venta (stockpublico.js) ──
+  {
+    const op = store["settings/operativo"];
+    const antesN = op.stockNicotinaTexto, antesT = op.stockThcTexto;
+    op.stockNicotinaTexto = `STOCK ACTUALIZADO VAPES
+
+⸻
+
+👑 ELFBAR ICE KING 40K
+
+Peach 🍑 (3)
+Dragon Strawnana 🐉🍓🍌 (0)
+
+⸻
+
+⚡ IGNITE V400
+
+Mango Ice (0)`;
+    op.stockThcTexto = `STOCK THC
+
+💎 CÁPSULAS 028 1ML
+
+Gelato 🍦
+BH Sativa (2)`;
+    const r = await llamar(api.stockPublico, { headers: {} });
+    const nic = r.body.listas && r.body.listas.find((l) => l.lista === "Nicotina");
+    const ik = nic && nic.modelos.find((m) => /ICE KING/.test(m.modelo));
+    const dragon = ik && ik.sabores.find((s) => s.clave === "dragon strawnana");
+    ok("stock público: anda sin clave y dice qué sabor está agotado", r.status === 200 && r.body.ok && dragon && dragon.disponible === false && ik.sabores.find((s) => /Peach/.test(s.sabor)).disponible === true, r.body);
+    ok("stock público: un modelo con todo en (0) queda no disponible", nic.modelos.find((m) => /IGNITE/.test(m.modelo)).disponible === false, nic);
+    const thc = r.body.listas.find((l) => l.lista === "THC");
+    ok("stock público: un sabor sin cantidad cuenta como disponible", thc.modelos[0].sabores.find((s) => s.clave === "gelato").disponible === true, thc);
+    ok("stock público: no muestra cantidades", !JSON.stringify(r.body).includes("(3)") && !/"cantidad"/.test(JSON.stringify(r.body)), r.body);
+    const post = await llamar(api.stockPublico, { method: "POST", headers: {} });
+    ok("stock público: solo lectura", post.status === 405, post.body);
+    op.stockNicotinaTexto = antesN; op.stockThcTexto = antesT;
+  }
+
   const fallas = resultados.filter((r) => !r.ok);
   for (const r of resultados) console.log(`${r.ok ? "OK  " : "FALLA"} - ${r.nombre}${r.ok ? "" : "\n        " + String(JSON.stringify(r.detalle)).slice(0, 600)}`);
   console.log(`\n${resultados.length - fallas.length}/${resultados.length} pasaron.`);

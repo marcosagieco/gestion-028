@@ -25,6 +25,7 @@ total, salida, cupo y validación del pago. El backend no lee la conversación: 
 | `bot/comprobantes.js` | `agentGuardarComprobante`, `agentComprobantesDeLaPausa`, `serveComprobante` y la tolerancia del pago |
 | `bot/uber.js` | `agentCrearCotizacionUber` y `agentAvisosCotizacionUber` |
 | `bot/sinstock.js` | `agentAvisosSinStock`: el depósito marca «No hay stock» y el bot le avisa al cliente |
+| `bot/stockpublico.js` | `stockPublico`: link público con qué sabores hay, para la web de venta |
 | `bot/estadisticas.js` | `agentEstadisticasBot` |
 | `bot/web.js` | `actualizarInfoWebDiario`, `agentActualizarInfoWeb` y la `infoWeb` de `agentBuscarCatalogo` |
 | `bot/campania.js` | La campaña vigente (por ejemplo CYBER 028): sus listas y su envío gratis |
@@ -278,3 +279,15 @@ se reemplaza entero en `bot_estadisticas/{dia}`. Lo que no es un entero positivo
 | `bot_estadisticas` | Los totales del bot por día (los manda n8n) |
 | `bot_tandas`, `bot_pagos` | Bloqueos: cupo de la tanda y un pago por pedido |
 | `recorridos` | Si el reparto salió (lo escribe /reparto) |
+
+## GET `stockPublico` (público, sin clave)
+
+Lo usa la web de venta (028import.com) para ocultar los sabores agotados y volver a mostrarlos cuando entran. No lo usa el bot. Sale de las listas de stock de /operativo (`stockNicotinaTexto` y `stockThcTexto`). Devuelve solo si hay o no: sin cantidades, precios ni pedidos. Tiene un minuto de caché.
+
+```
+{ ok, actualizadoEn, listas: [{ lista: "Nicotina" | "THC", modelos: [{ modelo, clave, disponible, sabores: [{ sabor, clave, disponible }] }] }] }
+```
+
+- `clave` es el nombre sin emojis, acentos ni mayúsculas, para comparar.
+- Un sabor con (0) viene con `disponible: false`. Un sabor que no figura en la lista no viene.
+- Un modelo sin sabores debajo está disponible si figura; uno con todos sus sabores en (0) viene con `disponible: false`.

@@ -8,6 +8,7 @@
 //   uber.js          agentCrearCotizacionUber, agentAvisosCotizacionUber
 //   sinstock.js      agentAvisosSinStock   el depósito marca «no hay stock» y el bot le avisa al cliente
 //   estadisticas.js  agentEstadisticasBot   los totales del día que manda n8n, para el panel
+//   stockpublico.js  stockPublico   PÚBLICO: qué sabores hay, para que la web de venta oculte lo agotado
 //   web.js           actualizarInfoWebDiario, agentActualizarInfoWeb   descripciones de productos de la web
 //
 // El resto de los archivos son las reglas que usan: catálogo, precios, envíos, salidas y seguimiento.
@@ -16,6 +17,7 @@
 const { agentGuardarComprobante, agentComprobantesDeLaPausa, serveComprobante } = require("./comprobantes");
 const { agentCrearCotizacionUber, agentAvisosCotizacionUber } = require("./uber");
 const { agentAvisosSinStock } = require("./sinstock");
+const { stockPublico } = require("./stockpublico");
 const { agentEstadisticasBot } = require("./estadisticas");
 const { actualizarInfoWebDiario, agentActualizarInfoWeb } = require("./web");
 
@@ -30,6 +32,7 @@ module.exports = {
   agentAvisosCotizacionUber,
   agentAvisosSinStock,
   agentEstadisticasBot,
+  stockPublico,
   actualizarInfoWebDiario,
   agentActualizarInfoWeb,
 };
