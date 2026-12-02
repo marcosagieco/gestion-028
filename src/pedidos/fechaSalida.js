@@ -20,6 +20,22 @@ export const esFechaValida = (f) => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}
 // como texto).
 export const esProgramado = (p, hoy = hoyLocal()) => esFechaValida(p?.programadoPara) && p.programadoPara > hoy;
 
+// Mañana, 'AAAA-MM-DD' (hora local): lo mínimo para pasar un pedido a otro día.
+export const mananaLocal = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Lo que se guarda en el pedido al pasarlo a otro día (o al sacarle la fecha, con null). Si lo cargó el
+// bot, también se mueve su fechaSalida: con esa cuenta el cupo de cada salida y le dice al cliente
+// qué día le llega. El orden del recorrido se borra: el día que vuelve, entra donde le toque.
+export const cambiosAlProgramar = (pedido, fecha) => ({
+  programadoPara: fecha || null,
+  ...(pedido?.fechaSalida ? { fechaSalida: fecha || hoyLocal() } : {}),
+  ...(pedido?.tipoEnvio === 'moto' ? { ordenRecorrido: null, ordenManual: false } : {}),
+});
+
 // "jue 26/11" para mostrar en las tarjetas.
 export const fechaSalidaCorta = (f) => {
   if (!esFechaValida(f)) return '';

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ScanBarcode, CheckCircle, Loader2, Trash2 } from 'lucide-react';
 
 // Componentes de escaneo compartidos entre /escaner (EscanerPage.jsx) y el paso de "escanear antes
@@ -63,7 +64,7 @@ export function RegistrarCodigoModal({ dm, codigo, productosConocidos, onGuardar
   const guardar = async () => {
     if (!product.trim() || saving) return;
     setSaving(true);
-    try { await onGuardar({ product: product.trim(), variant: variant.trim() || 'Único' }); }
+    try { await onGuardar({ product: product.trim(), variant: variant.trim() || 'Único', noDescuenta: !!lineas }); }
     finally { setSaving(false); }
   };
 
@@ -76,12 +77,12 @@ export function RegistrarCodigoModal({ dm, codigo, productosConocidos, onGuardar
     );
   }
 
-  return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }} onClick={onCancelar}>
+  return createPortal(
+    <div className="fixed inset-0 z-[330] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }} onClick={onCancelar}>
       <div onClick={e => e.stopPropagation()} className={`w-full max-w-sm rounded-3xl border p-5 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>Código nuevo</p>
         <p className={`text-xs mt-1 mb-4 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>
-          Este código (<span className="font-mono font-bold">{codigo}</span>) todavía no está asociado a ningún producto. Decime qué es — de acá en más se va a reconocer solo.
+          Este código (<span className="font-mono font-bold">{codigo}</span>) todavía no está asociado a ningún producto. Decime qué es — de acá en más se va a reconocer solo.{lineas ? ' Como no está en la lista de stock, no descuenta nada.' : ''}
         </p>
         <div className="space-y-3">
           <div>
@@ -109,7 +110,8 @@ export function RegistrarCodigoModal({ dm, codigo, productosConocidos, onGuardar
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -167,37 +169,59 @@ export function ElegirRenglonModal({ dm, titulo, detalle, lineas, onElegir, onNo
       return ws.every(w => txt.includes(w));
     });
   }, [busca, lineas]);
-  return (
-    <div className="fixed inset-0 z-[320] flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }} onClick={onCancelar}>
-      <div onClick={e => e.stopPropagation()} className={`w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 max-h-[88vh] flex flex-col ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
+  // Agrupado por modelo (en el orden de la lista), para que se vea de un vistazo que están todos.
+  const grupos = useMemo(() => {
+    const out = [];
+    for (const l of filtradas) {
+      const g = out[out.length - 1];
+      if (g && g.modelo === l.modelo && g.lista === l.lista) g.items.push(l);
+      else out.push({ modelo: l.modelo, lista: l.lista, items: [l] });
+    }
+    return out;
+  }, [filtradas]);
+  return createPortal(
+    <div className="fixed inset-0 z-[340] flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }} onClick={onCancelar}>
+      <div onClick={e => e.stopPropagation()} style={{ maxHeight: 'min(92dvh, 92vh)' }} className={`w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 flex flex-col min-h-0 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{titulo}</p>
         {detalle && <p className={`text-xs mt-1 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>{detalle}</p>}
+        {onNoDescuenta && <p className={`text-[11.5px] mt-2 font-semibold ${dm ? 'text-zinc-400' : 'text-zinc-600'}`}>¿No es un vaper de la lista (perfume, Apple…)? Tocá «No está en la lista de stock», abajo de todo.</p>}
         <input value={busca} onChange={e => setBusca(e.target.value)} autoFocus placeholder="Buscá modelo o sabor"
           className={`h-12 border rounded-xl px-3.5 w-full text-base outline-none mt-3 ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'}`} />
-        <div className="flex-1 overflow-y-auto mt-2 space-y-1">
+        <p className={`text-[11px] font-semibold mt-2 ${dm ? 'text-zinc-500' : 'text-zinc-400'}`}>
+          {busca.trim() ? `${filtradas.length} de ${(lineas || []).length} sabores` : `${(lineas || []).length} sabores en ${grupos.length} modelos — deslizá para ver todos`}
+        </p>
+        <div className="flex-1 min-h-0 overflow-y-auto mt-1 pr-1">
           {filtradas.length === 0 ? (
             <p className={`text-xs text-center py-6 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>No hay nada así en la lista de stock de /operativo.</p>
-          ) : filtradas.map(l => (
-            <button key={`${l.ref.campo}|${l.ref.modelo}|${l.ref.sabor}`} type="button" onClick={() => onElegir(l)}
-              className={`w-full text-left rounded-xl border px-3 py-2.5 flex items-center gap-3 ${dm ? 'border-white/[0.06] hover:bg-white/[0.05]' : 'border-zinc-200 hover:bg-zinc-50'}`}>
-              <span className="min-w-0 flex-1">
-                <span className={`block text-[11px] font-bold uppercase tracking-wide truncate ${dm ? 'text-zinc-500' : 'text-zinc-400'}`}>{l.modelo}</span>
-                <span className={`block text-sm font-bold truncate ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{l.sabor}</span>
-              </span>
-              {l.cantidad !== null && <span className={`text-xs font-bold tabular-nums ${dm ? 'text-zinc-400' : 'text-zinc-500'}`}>quedan {l.cantidad}</span>}
-            </button>
+          ) : grupos.map(g => (
+            <div key={`${g.lista}|${g.modelo}`} className="mb-2">
+              <p className={`sticky top-0 z-10 px-1 py-1 text-[11px] font-black uppercase tracking-wide ${dm ? 'bg-[#161616] text-zinc-400' : 'bg-white text-zinc-500'}`}>
+                {g.modelo} <span className="font-semibold opacity-70">· {g.items.length}</span>
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                {g.items.map(l => (
+                  <button key={`${l.ref.campo}|${l.ref.modelo}|${l.ref.sabor}`} type="button" onClick={() => onElegir(l)}
+                    className={`w-full text-left rounded-xl border px-3 py-2 flex items-center gap-2 ${dm ? 'border-white/[0.06] hover:bg-white/[0.05]' : 'border-zinc-200 hover:bg-zinc-50'}`}>
+                    <span className={`min-w-0 flex-1 text-sm font-bold truncate ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{l.sabor}</span>
+                    {l.cantidad !== null && <span className={`text-[11px] font-bold tabular-nums flex-shrink-0 ${dm ? 'text-zinc-400' : 'text-zinc-500'}`}>quedan {l.cantidad}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
         {onNoDescuenta && (
           <button type="button" onClick={onNoDescuenta}
-            className={`w-full h-11 mt-2 rounded-xl font-bold text-sm border ${dm ? 'border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]' : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'}`}>
-            No es de la lista de stock (no descuenta)
+            className={`w-full min-h-12 py-2 mt-2 rounded-xl font-bold text-sm border-2 ${dm ? 'border-amber-400/40 text-amber-300 hover:bg-amber-400/10' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}>
+            No está en la lista de stock
+            <span className="block text-[11px] font-semibold opacity-80">Perfumes, Apple, etc. — no descuenta nada</span>
           </button>
         )}
         <button type="button" onClick={onCancelar} className={`w-full h-10 mt-1 rounded-xl font-bold text-sm ${dm ? 'text-zinc-400 hover:text-zinc-200' : 'text-zinc-500 hover:text-zinc-700'}`}>
           Cancelar
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

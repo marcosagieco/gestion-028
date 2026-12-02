@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { initializeFirestore, getFirestore, collection, query, orderBy, onSnapshot, addDoc, updateDoc, deleteDoc, setDoc, getDoc, doc, runTransaction, deleteField, arrayUnion, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
@@ -11,10 +12,10 @@ import AddressAutocomplete from './reparto/AddressAutocomplete';
 import { armarPrefillFinalizar, rankearItemsEnStock } from './pedidos/autocompletarVenta';
 import { REPARTIDORES, repartidorDe, nombreRepartidor, repartidorConfig, horaDeTurno, turnoActivo } from './reparto/repartidores';
 import { ZONAS } from './reparto/zonas';
-import { rid, useCodigosBarra, derivarProductosConocidos, registrarCodigoBarra, agregarAEscaneo, asignarRenglonACodigo, useOperativo } from './escaneo/datos';
+import { rid, useCodigosBarra, derivarProductosConocidos, registrarCodigoBarra, agregarAEscaneo, asignarRenglonACodigo, marcarCodigoNoDescuenta, useOperativo } from './escaneo/datos';
 import { CajaEscaneo, RegistrarCodigoModal, FilaEscaneada, ElegirRenglonModal } from './escaneo/componentes';
 import AccesosRapidos from './navegacion/AccesosRapidos';
-import { hoyLocal, esProgramado, esFechaValida, fechaSalidaCorta } from './pedidos/fechaSalida';
+import { hoyLocal, esProgramado, esFechaValida, fechaSalidaCorta, cambiosAlProgramar } from './pedidos/fechaSalida';
 import { sacarDeLaLista, lineasDeStock, refDeItem, claveRef } from './pedidos/stockOperativo';
 import { clienteDelPedido, tipoSugerido, anotarCompraDelCliente } from './pedidos/clientes';
 
@@ -348,13 +349,15 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
     const codigo = codigoCrudo.trim();
     if (!codigo) return;
     const conocido = codigosBarra[codigo];
-    if (conocido) { agregarAEscaneo(setSesion, { codigo, product: conocido.product, variant: conocido.variant }); return; }
+    if (conocido) { agregarAEscaneo(setSesion, { codigo, product: conocido.product, variant: conocido.variant, noDescuenta: !!conocido.noDescuenta }); return; }
     setCodigoSinRegistrar(codigo);
   };
 
+  // Sin renglón elegido es porque tocó «No está en la lista de stock»: queda así, sin volver a preguntar.
   const registrarCodigo = async ({ product, variant, operativo }) => {
-    await registrarCodigoBarra(db, { codigo: codigoSinRegistrar, product, variant, operativo });
-    agregarAEscaneo(setSesion, { codigo: codigoSinRegistrar, product, variant });
+    const noDescuenta = !operativo;
+    await registrarCodigoBarra(db, { codigo: codigoSinRegistrar, product, variant, operativo, noDescuenta });
+    agregarAEscaneo(setSesion, { codigo: codigoSinRegistrar, product, variant, noDescuenta });
     setCodigoSinRegistrar(null);
   };
 
@@ -385,7 +388,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
 
   const guardar = async () => {
     if (sesion.length === 0 || guardando) return;
-    if (sinRenglon.length) { setError('Hay productos sin renglón de stock: elegí de cuál descuentan, o marcá «no es de la lista».'); return; }
+    if (sinRenglon.length) { setError('Hay productos sin sabor elegido: tocá «elegir» en cada uno y elegí el sabor, o «No está en la lista de stock».'); return; }
     setGuardando(true);
     setError('');
     try {
@@ -410,15 +413,16 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
     }
   };
 
-  return (
+  // En un portal: la tarjeta del pedido lo recortaba (no quedaba centrado en la pantalla).
+  return createPortal(
     <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }}>
-      <div className={`w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 max-h-[88vh] flex flex-col ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
+      <div style={{ maxHeight: 'min(92dvh, 92vh)' }} className={`w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 flex flex-col min-h-0 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>Escaneá lo que va en este pedido</p>
         <p className={`text-xs mt-1 mb-4 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>Escaneá cada producto a medida que lo metés en la bolsa. Al guardar se descuenta solo de la lista de stock de /operativo.</p>
 
         <CajaEscaneo dm={dm} onScan={handleScan} disabled={!!codigoSinRegistrar || !!eligiendo} />
 
-        <div className="flex-1 overflow-y-auto my-3 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto my-3 space-y-2">
           {sesion.length === 0 ? (
             <p className={`text-xs text-center py-6 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>Todavía no escaneaste nada.</p>
           ) : sesion.map(it => {
@@ -429,7 +433,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
                 onCambiar={p => cambiarFila(it.uid, p)} onQuitar={() => quitarFila(it.uid)}>
                 {op && (it.noDescuenta ? (
                   <button type="button" onClick={() => setEligiendo({ uid: it.uid })} className="text-[11.5px] font-semibold text-left text-zinc-500">
-                    No es de la lista: no descuenta · <span className="underline">cambiar</span>
+                    No está en la lista de stock: no descuenta · <span className="underline">cambiar</span>
                   </button>
                 ) : ref ? (
                   <button type="button" onClick={() => setEligiendo({ uid: it.uid })} className="text-[11.5px] font-semibold text-left text-emerald-500">
@@ -437,7 +441,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
                   </button>
                 ) : (
                   <button type="button" onClick={() => setEligiendo({ uid: it.uid })} className={`text-[11.5px] font-bold text-left ${dm ? 'text-amber-300' : 'text-amber-700'}`}>
-                    ⚠️ No sé de qué renglón de stock es · <span className="underline">elegir</span>
+                    ⚠️ ¿De qué sabor de la lista es? · <span className="underline">elegir</span> (o «no está en la lista»)
                   </button>
                 ))}
               </FilaEscaneada>
@@ -471,10 +475,15 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
           titulo={eligiendo.nuevo ? 'Agregar un producto sin código' : '¿De qué sabor de la lista es?'}
           detalle={eligiendo.nuevo ? 'Elegí el sabor de la lista de stock de /operativo. Se suma 1; después podés cambiar la cantidad.' : 'Elegí el renglón de la lista de stock de /operativo del que se descuenta. Si tiene código, queda aprendido.'}
           onElegir={elegirRenglon}
-          onNoDescuenta={eligiendo.nuevo ? null : () => { cambiarFila(eligiendo.uid, { noDescuenta: true }); setEligiendo(null); }}
+          onNoDescuenta={eligiendo.nuevo ? null : () => {
+            const fila = sesion.find(it => it.uid === eligiendo.uid);
+            cambiarFila(eligiendo.uid, { noDescuenta: true }); setEligiendo(null);
+            if (fila?.codigo) marcarCodigoNoDescuenta(db, fila.codigo).catch(() => {});
+          }}
           onCancelar={() => setEligiendo(null)} />
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -1068,7 +1077,7 @@ function SinStock({ pedido, dm }) {
         className={`h-11 border rounded-xl px-3 w-full text-[14px] outline-none ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100 placeholder-zinc-600' : 'bg-white border-zinc-200 text-zinc-900'}`} />
       <p className="text-[12px] leading-snug text-zinc-500">
         {porWhatsapp
-          ? 'El bot de WhatsApp le avisa al cliente y le ofrece lo que sí hay. Ese sabor queda en 0 en la lista de stock de /operativo.'
+          ? 'El bot de WhatsApp le avisa al cliente y le ofrece lo que sí hay. Ese sabor se saca de la lista de stock de /operativo.'
           : 'Este pedido no vino por WhatsApp: el bot no puede avisarle, queda marcado para que le avises vos.'}
       </p>
       <div className="flex gap-2">
@@ -1097,7 +1106,8 @@ function ProgramarSalida({ pedido, dm }) {
   const guardar = async (valor) => {
     setGuardando(true);
     try {
-      await updateDoc(doc(db, 'pedidos', pedido.id), { programadoPara: valor || deleteField() });
+      const cambios = cambiosAlProgramar(pedido, valor);
+      await updateDoc(doc(db, 'pedidos', pedido.id), { ...cambios, programadoPara: valor || deleteField() });
       setAbierto(false);
     } catch (e) {
       alert('No se pudo guardar la fecha: ' + e.message);

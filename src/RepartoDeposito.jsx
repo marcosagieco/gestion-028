@@ -6,10 +6,10 @@ import {
   persistentLocalCache, persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { Link } from 'react-router-dom';
-import { esProgramado } from './pedidos/fechaSalida';
+import { esProgramado, mananaLocal, esFechaValida, fechaSalidaCorta, cambiosAlProgramar } from './pedidos/fechaSalida';
 import {
   Bike, ArrowLeft, Moon, Sun, ChevronDown, ChevronRight, GripVertical,
-  MapPin, Lock, CheckCircle, XCircle, Loader2, PartyPopper, Clock, Trash2, AlertTriangle, Pencil, Wallet,
+  MapPin, Lock, CheckCircle, XCircle, Loader2, PartyPopper, Clock, Trash2, AlertTriangle, Pencil, Wallet, CalendarClock,
 } from 'lucide-react';
 import {
   DndContext, PointerSensor, TouchSensor, useSensor, useSensors, closestCenter,
@@ -137,7 +137,7 @@ const formatHora = (dateStr) => {
 // useSortable) cuando el repartidor ya salió — dnd-kit se encarga de que no reaccione al drag,
 // acá solo hace falta marcarla visualmente distinta (candado + sin agarradera). El bloqueo se
 // puede sacar a mano tocando "Desbloquear" (ver handleDesbloquear) para corregir el orden igual.
-function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar, onDesbloquear, onEditarDireccion, onHoverStart, onHoverEnd, otros = [], pasando = false, onPasar }) {
+function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar, onDesbloquear, onEditarDireccion, onHoverStart, onHoverEnd, otros = [], pasando = false, onPasar, onPasarDia }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: pedido.id, disabled: locked });
   const style = {
     transform: DndCSS.Transform.toString(transform),
@@ -170,6 +170,18 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
     setEditing(true);
   };
   const cancelEdit = () => { setEditing(false); setErrorDireccion(''); };
+
+  // «Pasar a otro día»: el pedido sale del recorrido de hoy y queda en Programados de /pedidos hasta
+  // ese día; ahí vuelve solo al reparto (ver handlePasarDia).
+  const [eligiendoDia, setEligiendoDia] = useState(false);
+  const [dia, setDia] = useState('');
+  const [pasandoDia, setPasandoDia] = useState(false);
+  const confirmarDia = async () => {
+    if (!esFechaValida(dia) || dia < mananaLocal()) return;
+    setPasandoDia(true);
+    try { if (await onPasarDia(pedido, dia)) setEligiendoDia(false); }
+    finally { setPasandoDia(false); }
+  };
 
   const guardarDireccion = async () => {
     setSavingDireccion(true);
@@ -282,7 +294,32 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
                 <Bike size={12}/> {pasando ? 'Pasando...' : `Pasar a ${otro.nombre}`}
               </button>
             ))}
+            <button onClick={() => { setDia(mananaLocal()); setEligiendoDia(v => !v); }}
+              title="Este pedido no sale hoy: pasarlo a otro día"
+              className={`flex items-center gap-1 text-xs font-bold transition-colors ${dm ? 'text-amber-400 hover:text-amber-300' : 'text-amber-600 hover:text-amber-500'}`}>
+              <CalendarClock size={12}/> Pasar a otro día
+            </button>
           </div>
+          {eligiendoDia && (
+            <div className={`flex flex-col gap-2 mt-2 p-2.5 rounded-xl ${dm ? 'bg-white/[0.04]' : 'bg-zinc-50'}`}>
+              <label className={`text-xs font-semibold ${dm ? 'text-zinc-300' : 'text-zinc-700'}`}>¿Qué día sale este pedido?</label>
+              <input type="date" value={dia} min={mananaLocal()} onChange={e => setDia(e.target.value)}
+                className={`h-10 border rounded-lg px-2.5 w-full text-sm outline-none ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100 [color-scheme:dark]' : 'bg-white border-zinc-200 text-zinc-900'}`} />
+              <p className="text-[11px] leading-snug text-zinc-500">
+                Sale del recorrido de hoy y queda en «Programados» de /pedidos. Ese día vuelve solo al reparto.
+              </p>
+              <div className="flex gap-2">
+                <button onClick={confirmarDia} disabled={pasandoDia || !esFechaValida(dia) || dia < mananaLocal()}
+                  className="flex-1 h-8 rounded-lg font-bold text-xs text-white transition-all active:scale-[0.97] bg-amber-500 hover:bg-amber-400 disabled:opacity-50">
+                  {pasandoDia ? 'Pasando…' : (esFechaValida(dia) ? `Pasar al ${fechaSalidaCorta(dia)}` : 'Elegí el día')}
+                </button>
+                <button onClick={() => setEligiendoDia(false)} disabled={pasandoDia}
+                  className={`flex-1 h-8 rounded-lg font-bold text-xs border transition-all active:scale-[0.97] disabled:opacity-50 ${dm ? 'border-white/[0.1] text-zinc-400 hover:bg-white/[0.06]' : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100'}`}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
           {expanded && (
             <p className={`text-xs mt-2 whitespace-pre-wrap rounded-lg p-2.5 ${dm ? 'bg-white/[0.03] text-zinc-400' : 'bg-zinc-50 text-zinc-600'}`}>{pedido.mensaje}</p>
           )}
@@ -618,6 +655,34 @@ export default function RepartoDeposito() {
     }
   };
 
+  // Pasa una parada a otro día (por ejemplo, se cargó para hoy pero sale en dos días): se le pone
+  // programadoPara, así deja de estar en el recorrido y queda en «Programados» de /pedidos; ese día vuelve
+  // sola al reparto. Lo que queda del recorrido de su repartidor se recalcula; si era la parada a la que ya
+  // iba, se suelta igual que al borrar.
+  const handlePasarDia = async (pedido, fecha) => {
+    const dueno = repartidorConfig(repartidorDe(pedido));
+    const recorridoDueno = recorridos[dueno.id];
+    const eraSuParadaFija = recorridoDueno?.estado === 'en_calle' && recorridoDueno?.paradaCongelada === pedido.id;
+    if (eraSuParadaFija && !window.confirm(`${dueno.nombre} ya salió para "${pedido.direccion?.texto || 'esa parada'}". ¿Pasarla igual al ${fechaSalidaCorta(fecha)}?`)) return false;
+    try {
+      await updateDoc(doc(db, 'pedidos', pedido.id), cambiosAlProgramar(pedido, fecha));
+      const restantes = (paradasPorRepartidor[dueno.id] || []).filter(p => p.id !== pedido.id);
+      if (eraSuParadaFija) {
+        await setDoc(doc(db, 'recorridos', dueno.docRecorrido), {
+          estado: restantes.length ? (recorridoDueno?.estado || 'en_calle') : 'en_deposito',
+          salidaEn: restantes.length ? (recorridoDueno?.salidaEn || null) : null,
+          paradaCongelada: null,
+        });
+      }
+      if (restantes.length) await recalcularYGuardar(restantes, dueno.id);
+      showToast(`Pedido pasado al ${fechaSalidaCorta(fecha)} — está en Programados de /pedidos`);
+      return true;
+    } catch (e) {
+      showToast('Error al pasar el pedido: ' + e.message, 'error');
+      return false;
+    }
+  };
+
   // Corrige la dirección de una parada ya armada (hallazgo B5 de la auditoría): antes no había
   // forma de tocarla desde ningún lado una vez cargada. Guarda la dirección nueva y recalcula el
   // recorrido con las direcciones actualizadas — la que se corrigió puede haber cambiado de zona o
@@ -776,7 +841,8 @@ export default function RepartoDeposito() {
                       expanded={expandedId === p.id} onToggleExpand={id => setExpandedId(cur => cur === id ? null : id)}
                       onBorrar={setCancelTarget} onDesbloquear={handleDesbloquear} onEditarDireccion={handleEditarDireccion}
                       onHoverStart={setHoveredId} onHoverEnd={id => setHoveredId(cur => cur === id ? null : cur)}
-                      otros={otrosRepartidores(repartidorSel)} pasando={pasandoId === p.id} onPasar={handlePasarRepartidor} />
+                      otros={otrosRepartidores(repartidorSel)} pasando={pasandoId === p.id} onPasar={handlePasarRepartidor}
+                      onPasarDia={handlePasarDia} />
                   ))}
                 </div>
               </SortableContext>

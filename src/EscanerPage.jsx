@@ -88,9 +88,9 @@ export default function EscanerPage() {
   const operativo = useOperativo(db);
   const lineasStock = useMemo(() => operativo ? lineasDeStock(operativo) : [], [operativo]);
 
-  const registrarCodigo = async ({ product, variant, operativo: ref }) => {
+  const registrarCodigo = async ({ product, variant, operativo: ref, noDescuenta }) => {
     const { codigo, destino } = codigoSinRegistrar;
-    await registrarCodigoBarra(db, { codigo, product, variant, operativo: ref });
+    await registrarCodigoBarra(db, { codigo, product, variant, operativo: ref, noDescuenta: destino === 'salida' && noDescuenta });
     agregarASesion(destino, { codigo, product, variant });
     setCodigoSinRegistrar(null);
     showToast(`Registrado: ${product}${variant !== 'Único' ? ' · ' + variant : ''}`);

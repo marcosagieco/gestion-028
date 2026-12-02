@@ -44,13 +44,19 @@ export function derivarProductosConocidos(batches) {
 
 // `operativo` (opcional): el renglón de la lista de stock de /operativo que es este código — { campo, modelo, sabor }.
 // Con eso, escanearlo descuenta de ese renglón sin depender de que los nombres coincidan.
-export async function registrarCodigoBarra(db, { codigo, product, variant, operativo }) {
-  await setDoc(doc(db, 'codigosBarra', codigo), { codigo, product, variant, ...(operativo ? { operativo } : {}), createdAt: new Date().toISOString() });
+// noDescuenta: el producto no está en la lista de stock de /operativo (perfume, Apple…): se recuerda para la próxima.
+export async function registrarCodigoBarra(db, { codigo, product, variant, operativo, noDescuenta }) {
+  await setDoc(doc(db, 'codigosBarra', codigo), { codigo, product, variant, ...(operativo ? { operativo } : {}), ...(noDescuenta ? { noDescuenta: true } : {}), createdAt: new Date().toISOString() });
 }
 
 // Le asigna (o cambia) el renglón de stock de /operativo a un código ya aprendido.
 export async function asignarRenglonACodigo(db, codigo, operativo) {
-  await setDoc(doc(db, 'codigosBarra', codigo), { operativo }, { merge: true });
+  await setDoc(doc(db, 'codigosBarra', codigo), { operativo, noDescuenta: false }, { merge: true });
+}
+
+// Marca un código ya aprendido como «no es de la lista de stock»: la próxima vez no pregunta.
+export async function marcarCodigoNoDescuenta(db, codigo) {
+  await setDoc(doc(db, 'codigosBarra', codigo), { noDescuenta: true }, { merge: true });
 }
 
 // La lista de stock de /operativo en vivo (settings/operativo), para saber de qué renglón descuenta cada
@@ -67,10 +73,10 @@ export function useOperativo(db) {
 // Agrega (o suma +1 si ya estaba) un ítem a una sesión de escaneo. La misma función sirve para
 // Entrada y Salida en /escaner y para el escaneo de empaquetado en /pedidos — lo único que cambia
 // entre una pantalla y otra es a qué `setState` le pasan el resultado.
-export function agregarAEscaneo(setSesion, { codigo, product, variant }) {
+export function agregarAEscaneo(setSesion, { codigo, product, variant, noDescuenta }) {
   setSesion(prev => {
     const existe = prev.find(it => it.codigo === codigo);
     if (existe) return prev.map(it => it.codigo === codigo ? { ...it, cantidad: (parseInt(it.cantidad) || 0) + 1 } : it);
-    return [...prev, { uid: rid(), codigo, product, variant, cantidad: 1, costo: '' }];
+    return [...prev, { uid: rid(), codigo, product, variant, cantidad: 1, costo: '', ...(noDescuenta ? { noDescuenta: true } : {}) }];
   });
 }
