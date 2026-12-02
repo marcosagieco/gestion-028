@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
-  initializeFirestore, getFirestore, doc, onSnapshot, setDoc,
+  initializeFirestore, getFirestore, doc, onSnapshot, runTransaction,
   persistentLocalCache, persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { Bot, Moon, Sun, Save, Check, X, Plus } from 'lucide-react';
 import AccesosRapidos from './navegacion/AccesosRapidos';
+import { juntarListas, LISTAS_STOCK } from './pedidos/stockOperativo';
 
 // --- Firebase: mismo patron que PedidosPage.jsx / FacturasPage.jsx (pagina 100% independiente). ---
 const firebaseConfig = {
@@ -100,19 +101,40 @@ export default function OperativoPage() {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
   const [nuevoDia, setNuevoDia] = useState('');
+  const [avisoStock, setAvisoStock] = useState('');
+  // Lo que la persona está editando y todavía no guardó. Mientras tanto el escaneo de /pedidos descuenta
+  // de las listas de stock (functions/stock-escaneo.js) y el documento cambia: lo que no se tocó se
+  // actualiza solo, y lo tocado se respeta. Al guardar, las listas de stock se juntan (juntarListas):
+  // queda lo que escribió y también lo que se descontó mientras escribía.
+  const editados = useRef(new Set());
+  const remoto = useRef({});
+  const baseStock = useRef({}); // cada lista de stock como estaba cuando se empezó a editar
 
   useEffect(() => { localStorage.setItem('028_dark_mode', dm); }, [dm]);
 
   useEffect(() => {
     const unsub = onSnapshot(DOC_REF(), (snap) => {
-      if (snap.exists()) setForm({ ...DEFAULTS, ...snap.data(), salidasMoto: { ...DEFAULTS.salidasMoto, ...snap.data().salidasMoto }, campania: { ...CAMPANIA_VACIA, ...snap.data().campania }, envioGratis: { ...DEFAULTS.envioGratis, ...snap.data().envioGratis }, tarifaFlash: { ...DEFAULTS.tarifaFlash, ...snap.data().tarifaFlash }, salidaExtraMoto: { ...DEFAULTS.salidaExtraMoto, ...snap.data().salidaExtraMoto } });
+      if (snap.exists()) {
+        const d = snap.data();
+        remoto.current = d;
+        const nuevo = { ...DEFAULTS, ...d, salidasMoto: { ...DEFAULTS.salidasMoto, ...d.salidasMoto }, campania: { ...CAMPANIA_VACIA, ...d.campania }, envioGratis: { ...DEFAULTS.envioGratis, ...d.envioGratis }, tarifaFlash: { ...DEFAULTS.tarifaFlash, ...d.tarifaFlash }, salidaExtraMoto: { ...DEFAULTS.salidaExtraMoto, ...d.salidaExtraMoto } };
+        setForm((f) => {
+          const out = { ...nuevo };
+          for (const k of editados.current) out[k] = f[k];
+          return out;
+        });
+      }
       setLoaded(true);
     }, () => setLoaded(true));
     return unsub;
   }, []);
 
-  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setSavedAt(null); };
-  const setCampania = (k, v) => { setForm((f) => ({ ...f, campania: { ...f.campania, [k]: v } })); setSavedAt(null); };
+  const marcarEditado = (k) => {
+    if (!editados.current.has(k) && k in LISTAS_STOCK) baseStock.current[k] = String(remoto.current[k] || '');
+    editados.current.add(k);
+  };
+  const set = (k, v) => { marcarEditado(k); setForm((f) => ({ ...f, [k]: v })); setSavedAt(null); };
+  const setCampania = (k, v) => { marcarEditado('campania'); setForm((f) => ({ ...f, campania: { ...f.campania, [k]: v } })); setSavedAt(null); };
   const campania = form.campania || CAMPANIA_VACIA;
   const envioGratis = { ...DEFAULTS.envioGratis, ...form.envioGratis };
   const setEnvioGratis = (k, v) => set('envioGratis', { ...envioGratis, [k]: v });
@@ -162,16 +184,15 @@ export default function OperativoPage() {
       return;
     }
     setSaving(true);
+    setAvisoStock('');
     try {
-      await setDoc(DOC_REF(), {
+      const datos = {
         situacion: SITUACIONES.some((s) => s.id === form.situacion) ? form.situacion : 'sin_demora',
         salidasMoto: { primera: horarios[0], segunda: horarios[1] },
         proximaSalida: '',
         limitePorTanda: Number(form.limitePorTanda) > 0 ? Number(form.limitePorTanda) : 10,
         diasSinDespacho,
         aliasActivo: ALIASES.some((a) => a.id === form.aliasActivo) ? form.aliasActivo : 'alias1',
-        stockNicotinaTexto: (form.stockNicotinaTexto || '').trim(),
-        stockThcTexto: (form.stockThcTexto || '').trim(),
         preciosVapesTexto: (form.preciosVapesTexto || '').trim(),
         preciosThcTexto: (form.preciosThcTexto || '').trim(),
         perfumesTexto: (form.perfumesTexto || '').trim(),
@@ -197,7 +218,29 @@ export default function OperativoPage() {
           mysteryBoxTexto: (campania.mysteryBoxTexto || '').trim(),
         },
         actualizadoEn: new Date().toISOString(),
-      }, { merge: true });
+      };
+      // Todo en una sola operación: las listas de stock son lo que se escribió más lo que descontó el
+      // escaneo mientras tanto, leído recién (así un escaneo del medio no se pierde).
+      const stock = {};
+      let aplicados = 0, conflictos = 0;
+      await runTransaction(db, async (tx) => {
+        const actual = (await tx.get(DOC_REF())).data() || {};
+        aplicados = 0; conflictos = 0;
+        for (const campo of Object.keys(LISTAS_STOCK)) {
+          const escrito = String(form[campo] || '');
+          if (!editados.current.has(campo)) { stock[campo] = String(actual[campo] ?? escrito).trim(); continue; }
+          const j = juntarListas(baseStock.current[campo] ?? String(actual[campo] || ''), escrito, String(actual[campo] || ''));
+          stock[campo] = j.texto.trim();
+          aplicados += j.aplicados; conflictos += j.conflictos;
+        }
+        tx.set(DOC_REF(), { ...datos, ...stock }, { merge: true });
+      });
+      if (aplicados || conflictos) {
+        setAvisoStock(`Mientras editabas se escanearon pedidos: ${aplicados} cambio${aplicados === 1 ? '' : 's'} del escaneo se sumaron a tu lista${conflictos ? `; en ${conflictos} sabor${conflictos === 1 ? '' : 'es'} que también cambiaste quedó lo tuyo` : ''}.`);
+      }
+      editados.current.clear();
+      baseStock.current = {};
+      setForm((f) => ({ ...f, ...stock }));
       setSavedAt(Date.now());
     } catch (e) {
       alert('Error al guardar: ' + e.message);
@@ -564,6 +607,7 @@ Hasta el domingo`}
             style={{ background: savedAt ? '#10b981' : '#6366f1' }}>
             {savedAt ? <><Check size={16} /> Guardado</> : <><Save size={15} /> {saving ? 'Guardando...' : 'Guardar'}</>}
           </button>
+          {avisoStock && <p className="mt-2 text-xs font-semibold text-amber-500">{avisoStock}</p>}
           {savedAt && (
             <p className={`text-xs text-center mt-2 ${label}`}>El bot lo toma en la proxima consulta de un cliente.</p>
           )}

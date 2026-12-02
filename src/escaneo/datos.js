@@ -42,8 +42,26 @@ export function derivarProductosConocidos(batches) {
     .sort((a, b) => a.product.localeCompare(b.product));
 }
 
-export async function registrarCodigoBarra(db, { codigo, product, variant }) {
-  await setDoc(doc(db, 'codigosBarra', codigo), { codigo, product, variant, createdAt: new Date().toISOString() });
+// `operativo` (opcional): el renglón de la lista de stock de /operativo que es este código — { campo, modelo, sabor }.
+// Con eso, escanearlo descuenta de ese renglón sin depender de que los nombres coincidan.
+export async function registrarCodigoBarra(db, { codigo, product, variant, operativo }) {
+  await setDoc(doc(db, 'codigosBarra', codigo), { codigo, product, variant, ...(operativo ? { operativo } : {}), createdAt: new Date().toISOString() });
+}
+
+// Le asigna (o cambia) el renglón de stock de /operativo a un código ya aprendido.
+export async function asignarRenglonACodigo(db, codigo, operativo) {
+  await setDoc(doc(db, 'codigosBarra', codigo), { operativo }, { merge: true });
+}
+
+// La lista de stock de /operativo en vivo (settings/operativo), para saber de qué renglón descuenta cada
+// producto escaneado. null mientras carga.
+export function useOperativo(db) {
+  const [op, setOp] = useState(null);
+  useEffect(() => {
+    if (!db) return;
+    return onSnapshot(doc(db, 'settings', 'operativo'), snap => setOp(snap.exists() ? snap.data() : {}), () => setOp({}));
+  }, [db]);
+  return op;
 }
 
 // Agrega (o suma +1 si ya estaba) un ítem a una sesión de escaneo. La misma función sirve para

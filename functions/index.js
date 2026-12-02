@@ -1913,3 +1913,8 @@ Object.assign(exports, require("./bot"));
 
 // Un lote se termina solo al quedarse sin unidades (y se reabre si las recupera) — ver lotes-auto.js.
 exports.onLoteActualizado = require("./lotes-auto").onLoteActualizado;
+
+// Lo que se escanea al armar un pedido se descuenta solo de la lista de stock de /operativo (stock-escaneo.js).
+const stockEscaneo = require("./stock-escaneo");
+exports.onPedidoStockEscaneo = stockEscaneo.onPedidoStockEscaneo;
+exports.onSalidaDepositoStock = stockEscaneo.onSalidaDepositoStock;

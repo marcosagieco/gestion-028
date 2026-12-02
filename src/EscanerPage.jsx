@@ -9,7 +9,8 @@ import {
   ScanBarcode, Moon, Sun, CheckCircle, XCircle, Loader2, PackagePlus,
   PackageMinus, Pencil, Trash2, Search, X, History,
 } from 'lucide-react';
-import { rid, useCodigosBarra, derivarProductosConocidos, registrarCodigoBarra, agregarAEscaneo } from './escaneo/datos';
+import { rid, useCodigosBarra, derivarProductosConocidos, registrarCodigoBarra, agregarAEscaneo, useOperativo } from './escaneo/datos';
+import { lineasDeStock } from './pedidos/stockOperativo';
 import { CajaEscaneo, RegistrarCodigoModal, FilaEscaneada } from './escaneo/componentes';
 import AccesosRapidos from './navegacion/AccesosRapidos';
 
@@ -82,9 +83,14 @@ export default function EscanerPage() {
   // está abierto. `destino` dice a qué sesión (entrada/salida) va a parar una vez confirmado.
   const [codigoSinRegistrar, setCodigoSinRegistrar] = useState(null); // { codigo, destino }
 
-  const registrarCodigo = async ({ product, variant }) => {
+  // La lista de stock de /operativo: en Salida, un código nuevo se ata a su renglón, así descuenta de ahí
+  // (la Salida guardada se descuenta sola en el servidor: functions/stock-escaneo.js).
+  const operativo = useOperativo(db);
+  const lineasStock = useMemo(() => operativo ? lineasDeStock(operativo) : [], [operativo]);
+
+  const registrarCodigo = async ({ product, variant, operativo: ref }) => {
     const { codigo, destino } = codigoSinRegistrar;
-    await registrarCodigoBarra(db, { codigo, product, variant });
+    await registrarCodigoBarra(db, { codigo, product, variant, operativo: ref });
     agregarASesion(destino, { codigo, product, variant });
     setCodigoSinRegistrar(null);
     showToast(`Registrado: ${product}${variant !== 'Único' ? ' · ' + variant : ''}`);
@@ -359,7 +365,7 @@ export default function EscanerPage() {
                       ))}
                     </div>
                   )}
-                  <p className={`text-[11px] mt-1.5 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>Si no lo elegís, el registro queda igual guardado, sin pedido asociado.</p>
+                  <p className={`text-[11px] mt-1.5 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>Si no lo elegís, el registro queda igual guardado, sin pedido asociado. Lo que guardes acá se descuenta solo de la lista de stock de /operativo.</p>
                 </div>
               )}
             </div>
@@ -472,6 +478,7 @@ export default function EscanerPage() {
 
       {codigoSinRegistrar && (
         <RegistrarCodigoModal dm={dm} codigo={codigoSinRegistrar.codigo} productosConocidos={productosConocidos}
+          lineas={codigoSinRegistrar.destino === 'salida' && lineasStock.length ? lineasStock : undefined}
           onGuardar={registrarCodigo} onCancelar={() => setCodigoSinRegistrar(null)} />
       )}
 
