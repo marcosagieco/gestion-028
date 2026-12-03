@@ -17,7 +17,7 @@ import { CajaEscaneo, RegistrarCodigoModal, FilaEscaneada, ElegirRenglonModal } 
 import AccesosRapidos from './navegacion/AccesosRapidos';
 import { hoyLocal, esProgramado, esFechaValida, fechaSalidaCorta, cambiosAlProgramar } from './pedidos/fechaSalida';
 import { sacarDeLaLista, lineasDeStock, refDeItem, claveRef, esItemThc, CAMPO_THC } from './pedidos/stockOperativo';
-import { clienteDelPedido, tipoSugerido, anotarCompraDelCliente } from './pedidos/clientes';
+import { tipoClienteDelPedido } from './pedidos/clientes';
 
 // --- Firebase: mismo patrón que FacturasPage.jsx — página 100% independiente de App.jsx,
 // reutiliza la instancia si ya fue inicializada (no debería pasar acá porque esta página vive
@@ -1769,9 +1769,8 @@ export default function PedidosPage() {
   const [finalizarTotalEsperado, setFinalizarTotalEsperado] = useState(null);
   // Qué campos llenó el sistema solo, para marcarlos en pantalla y que se vea qué revisar.
   const [finalizarOrigen, setFinalizarOrigen] = useState({ items: null, envio: false, pago: false, vendedor: false, sinMatch: 0 });
-  // Lo que se sabe del cliente por su teléfono (pedidos/clientes.js): { telefono, cliente, sugerido }.
+  // Lo que se sabe del cliente por su teléfono (pedidos/clientes.js): { telefono, historial, tipo, motivo }.
   const [finalizarCliente, setFinalizarCliente] = useState(null);
-  const abriendoFinalizarRef = useRef(null);
   const [showCancelados, setShowCancelados] = useState(false);
   const [pedidosBorrados, setPedidosBorrados] = useState([]);
   const [showBorrados, setShowBorrados] = useState(false);
@@ -2057,26 +2056,17 @@ export default function PedidosPage() {
     // movería la facturación de días anteriores. Si el pedido no trae fecha, se usa hoy.
     // Si el pedido tiene día de salida programado, la venta va a ese día.
     const prefill = armarPrefillFinalizar(pedido, sellableItems, esFechaValida(pedido.programadoPara) ? pedido.programadoPara : fechaDeSubida(pedido), aliasActivo);
-    setFinalizarForm(prefill.form);
+    // Tipo de cliente según sus compras anteriores (pedidos/clientes.js): frecuente, de publicidad, o nuevo
+    // orgánico / por anuncio. Sin teléfono, o nuevo cargado a mano, queda como siempre para elegir.
+    const cliente = tipoClienteDelPedido(pedido, pedidos);
+    setFinalizarCliente(cliente);
+    setFinalizarForm(cliente ? { ...prefill.form, tipoCliente: cliente.tipo } : prefill.form);
     setFinalizarItems(prefill.items);
     setFinalizarPagos(prefill.pagos);
     setFinalizarEnvioSeguro(prefill.envioSeguro);
     setFinalizarTotalEsperado(prefill.totalEsperado);
     setFinalizarOrigen(prefill.origen);
     setFinalizarTarget(pedido);
-
-    // Tipo de cliente según sus compras anteriores (Marcos 27/11): vino alguna vez por publicidad →
-    // «Clientes - Publicidad»; si no → «Frecuente». Si el teléfono no figura, es nuevo: queda para elegir
-    // (o «Nuevo - Publicidad» si el bot detectó que llegó por un anuncio). Sin teléfono, queda como siempre.
-    setFinalizarCliente(null);
-    abriendoFinalizarRef.current = pedido.id;
-    clienteDelPedido(db, pedido).then(r => {
-      if (!r || abriendoFinalizarRef.current !== pedido.id) return;
-      const sugerido = r.cliente ? tipoSugerido(r.cliente) : (pedido.publicidad ? 'Nuevo - Publicidad' : '');
-      setFinalizarCliente({ ...r, sugerido });
-      // Solo si todavía no lo tocó nadie (sigue el valor por defecto).
-      setFinalizarForm(f => f.tipoCliente === prefill.form.tipoCliente ? { ...f, tipoCliente: sugerido } : f);
-    }).catch(() => {});
   };
 
   // Tocar cualquier campo de una línea apaga su cartelito "Auto": a partir de ahí lo cargó una
@@ -2211,6 +2201,7 @@ export default function PedidosPage() {
       setFinalizarTotalEsperado(null);
       setFinalizarOrigen({ items: null, envio: false, pago: false, vendedor: false, sinMatch: 0 });
       setEditandoVenta({ acreditadoAntes: acreditadoDeVenta(pedido, venta, totalProductos) });
+      setFinalizarCliente(null);
       setFinalizarTarget(pedido);
     } catch (e) {
       showToast('No se pudo abrir la venta para editar: ' + e.message, 'error');
@@ -2467,8 +2458,6 @@ export default function PedidosPage() {
           acreditado,
         },
       });
-      // El historial del cliente por teléfono, para completar el tipo la próxima vez. Si falla no frena nada.
-      anotarCompraDelCliente(db, finalizarTarget, finalizarForm.tipoCliente, nowIso).catch(e => console.error('clientes:', e));
 
       setFinalizarTarget(null);
       setFinalizarItems([nuevaLineaProducto()]);
@@ -3047,12 +3036,14 @@ export default function PedidosPage() {
                   </div>
                 </div>
                 {finalizarCliente && (
-                  <p className={`text-[11px] font-semibold ${finalizarCliente.cliente ? (dm ? 'text-emerald-400' : 'text-emerald-600') : (dm ? 'text-amber-300' : 'text-amber-700')}`}>
-                    {finalizarCliente.cliente
-                      ? `Auto · Ya compró ${finalizarCliente.cliente.compras} ${finalizarCliente.cliente.compras === 1 ? 'vez' : 'veces'} (la última como ${PEDIDO_TIPO_CLIENTE_LABELS[finalizarCliente.cliente.ultimoTipo] || finalizarCliente.cliente.ultimoTipo}).`
-                      : finalizarCliente.sugerido
-                        ? 'Cliente nuevo: no figura en compras anteriores y llegó por un anuncio.'
-                        : 'Cliente nuevo: no figura en compras anteriores. Elegí si llegó orgánico o por publicidad.'}
+                  <p className={`text-[11px] font-semibold ${(finalizarCliente.historial || finalizarCliente.motivo === 'nuevo_anuncio') ? (dm ? 'text-emerald-400' : 'text-emerald-600') : (dm ? 'text-amber-300' : 'text-amber-700')}`}>
+                    {finalizarCliente.historial
+                      ? `Auto · Ya compró ${finalizarCliente.historial.compras} ${finalizarCliente.historial.compras === 1 ? 'vez' : 'veces'} (la última como ${PEDIDO_TIPO_CLIENTE_LABELS[finalizarCliente.historial.ultimoTipo] || finalizarCliente.historial.ultimoTipo}).`
+                      : finalizarCliente.motivo === 'nuevo_anuncio'
+                        ? 'Auto · Cliente nuevo: no figura en compras anteriores y llegó por un anuncio.'
+                        : finalizarCliente.motivo === 'nuevo_organico'
+                          ? 'Auto · Cliente nuevo: no figura en ninguna compra desde septiembre y no llegó por un anuncio. Si ya compró antes, cambialo a Frecuente.'
+                          : 'Cliente nuevo: no figura en compras anteriores. Elegí si llegó orgánico o por publicidad.'}
                   </p>
                 )}
               </div>

@@ -1,19 +1,24 @@
-// Clientes por teléfono: qué tipo de cliente se anotó en cada compra, para completar solo el «Tipo de
-// cliente» al anotar la venta de un pedido (PedidosPage → handleAbrirFinalizar).
+// Tipo de cliente de un pedido según sus compras anteriores, para que «Anotar venta» en /pedidos
+// (PedidosPage → handleAbrirFinalizar) lo complete solo.
 //
-// Colección `clientes`, un documento por teléfono (id = los últimos 10 dígitos, así «5491140987284»,
-// «+54 9 11 4098-7284» y «1140987284» son el mismo cliente):
-//   { telefono, compras, tipos: { 'Frecuente': n, … }, ultimoTipo, ultimaCompra, tipoSugerido, actualizadoEn }
+// El historial sale de los pedidos finalizados que /pedidos ya tiene cargados (todos, de siempre), por
+// teléfono: no hay una colección aparte que cargar ni que se pueda desfasar. Así entran todos los que
+// compraron antes, y editar o volver a abrir una venta no suma una compra de más.
 //
-// Regla (Marcos, 27/11): si alguna vez vino por publicidad → «Clientes - Publicidad»; si no → «Frecuente»
-// (un orgánico que vuelve ya no es nuevo). Revendedor y Dropdeal se mantienen si fue lo último que se anotó.
-import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+// Regla (Marcos 27/11; audio del cliente 03/12):
+//   - ya compró y alguna vez vino por publicidad → «Clientes - Publicidad»
+//   - ya compró (solo orgánico)                  → «Frecuente»
+//   - Revendedor y Dropdeal se mantienen si fue lo último que se anotó
+//   - nunca compró y el bot vio que llegó por un anuncio → «Nuevo - Publicidad»
+//   - nunca compró, pedido del bot sin anuncio           → «Nuevo - Orgánico» (el historial arranca el 02/09/2026:
+//     quien compró antes y no volvió desde entonces aparece como nuevo; el panel avisa que lo revisen)
+//   - nunca compró, pedido cargado a mano: no se sabe por dónde llegó → queda para elegir
 
-export const COLECCION_CLIENTES = 'clientes';
 const PUBLICIDAD = ['Nuevo - Publicidad', 'Clientes - Publicidad'];
 const SE_MANTIENEN = ['Revendedor', 'Dropdeal'];
 
-// Los últimos 10 dígitos de un teléfono argentino, o null.
+// Los últimos 10 dígitos de un teléfono argentino, o null: así «5491140987284», «+54 9 11 4098-7284» y
+// «1140987284» son el mismo cliente.
 export function claveTelefono(valor) {
   const digitos = String(valor || '').replace(/\D/g, '');
   return digitos.length >= 10 && digitos.length <= 13 ? digitos.slice(-10) : null;
@@ -28,63 +33,38 @@ export function telefonoDePedido(p) {
   return m ? claveTelefono(m[1]) : null;
 }
 
-export function tipoSugerido(cliente) {
-  if (!cliente) return null;
-  if (SE_MANTIENEN.includes(cliente.ultimoTipo)) return cliente.ultimoTipo;
-  if (PUBLICIDAD.some(t => (cliente.tipos?.[t] || 0) > 0)) return 'Clientes - Publicidad';
-  return 'Frecuente';
-}
-
-// Suma una compra al historial del cliente (en memoria).
-function sumarCompra(cliente, tipo, fecha) {
-  const c = cliente || { compras: 0, tipos: {}, ultimoTipo: null, ultimaCompra: null };
-  c.compras += 1;
-  c.tipos = { ...c.tipos, [tipo]: (c.tipos[tipo] || 0) + 1 };
-  if (!c.ultimaCompra || String(fecha || '') >= c.ultimaCompra) { c.ultimaCompra = fecha || c.ultimaCompra; c.ultimoTipo = tipo; }
-  return c;
-}
-
-// Arma la colección entera desde los pedidos finalizados. Se puede correr las veces que haga falta:
-// recalcula todo y pisa lo que había. Devuelve { pedidos, conTelefono, clientes }.
-export async function reconstruirClientes(db) {
-  const snap = await getDocs(collection(db, 'pedidos'));
-  const porTel = {};
-  let pedidos = 0, conTelefono = 0;
-  snap.docs.forEach(d => {
-    const p = d.data();
-    if (p.estado !== 'finalizado' || !p.venta?.tipoCliente) return;
-    pedidos++;
-    const tel = telefonoDePedido(p);
-    if (!tel) return;
-    conTelefono++;
-    porTel[tel] = sumarCompra(porTel[tel], p.venta.tipoCliente, p.finalizadoAt || p.createdAt || null);
-  });
-  const ahora = new Date().toISOString();
-  const entradas = Object.entries(porTel);
-  for (let i = 0; i < entradas.length; i += 450) {
-    const batch = writeBatch(db);
-    entradas.slice(i, i + 450).forEach(([tel, c]) => {
-      batch.set(doc(db, COLECCION_CLIENTES, tel), { telefono: tel, ...c, tipoSugerido: tipoSugerido(c), actualizadoEn: ahora });
-    });
-    await batch.commit();
-  }
-  return { pedidos, conTelefono, clientes: entradas.length };
-}
-
-// Lo que se sabe del cliente de un pedido: { telefono, cliente | null }. Sin teléfono, null.
-export async function clienteDelPedido(db, pedido) {
+// Las compras anteriores del cliente de `pedido`: { compras, tipos: { tipo: n }, ultimoTipo, ultimaCompra },
+// o null si nunca compró. Cuenta los finalizados con venta anotada, sin contar este mismo pedido.
+export function historialDelCliente(pedido, pedidos) {
   const tel = telefonoDePedido(pedido);
   if (!tel) return null;
-  const snap = await getDoc(doc(db, COLECCION_CLIENTES, tel));
-  return { telefono: tel, cliente: snap.exists() ? snap.data() : null };
+  let h = null;
+  for (const p of pedidos || []) {
+    if (p.id === pedido.id || p.estado !== 'finalizado' || !p.venta?.tipoCliente) continue;
+    if (telefonoDePedido(p) !== tel) continue;
+    const tipo = p.venta.tipoCliente;
+    const fecha = String(p.finalizadoAt || p.createdAt || '');
+    h ||= { compras: 0, tipos: {}, ultimoTipo: null, ultimaCompra: '' };
+    h.compras += 1;
+    h.tipos[tipo] = (h.tipos[tipo] || 0) + 1;
+    if (fecha >= h.ultimaCompra) { h.ultimaCompra = fecha; h.ultimoTipo = tipo; }
+  }
+  return h;
 }
 
-// Al anotar la venta de un pedido: suma esa compra al cliente.
-export async function anotarCompraDelCliente(db, pedido, tipo, fecha) {
-  const tel = telefonoDePedido(pedido);
-  if (!tel || !tipo) return;
-  const ref = doc(db, COLECCION_CLIENTES, tel);
-  const snap = await getDoc(ref);
-  const c = sumarCompra(snap.exists() ? snap.data() : null, tipo, fecha);
-  await setDoc(ref, { telefono: tel, compras: c.compras, tipos: c.tipos, ultimoTipo: c.ultimoTipo, ultimaCompra: c.ultimaCompra, tipoSugerido: tipoSugerido(c), actualizadoEn: new Date().toISOString() });
+// { telefono, historial, tipo, motivo } para el pedido, o null si no tiene teléfono (queda como siempre).
+// tipo '' = no se puede saber, lo elige una persona.
+export function tipoClienteDelPedido(pedido, pedidos) {
+  const telefono = telefonoDePedido(pedido);
+  if (!telefono) return null;
+  const historial = historialDelCliente(pedido, pedidos);
+  if (historial) {
+    const tipo = SE_MANTIENEN.includes(historial.ultimoTipo) ? historial.ultimoTipo
+      : PUBLICIDAD.some(t => historial.tipos[t] > 0) ? 'Clientes - Publicidad'
+      : 'Frecuente';
+    return { telefono, historial, tipo, motivo: 'ya_compro' };
+  }
+  if (pedido.publicidad) return { telefono, historial, tipo: 'Nuevo - Publicidad', motivo: 'nuevo_anuncio' };
+  if (pedido.origen === 'bot_n8n') return { telefono, historial, tipo: 'Nuevo - Organico', motivo: 'nuevo_organico' };
+  return { telefono, historial, tipo: '', motivo: 'nuevo_sin_dato' };
 }
