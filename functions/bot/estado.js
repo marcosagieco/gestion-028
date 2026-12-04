@@ -10,6 +10,7 @@ const { TRAMOS_DESCUENTO_EFECTIVO, MINIMO_MAYORISTA } = require("./precios");
 const { PRECIO_ENVIO_SEGURO, CORREO, puedeRetirar, tramosFlash } = require("./envios");
 const { horaBuenosAires, horarioUber, hhmmDe, corta, salidasMoto, opcionesMoto, pedidosMoto, pedidosEnCola, salidaUber, demora, avisoDeHorario } = require("./salidas");
 const { pedidoEnCurso } = require("./seguimiento");
+const { carritoDelCliente } = require("./carritos");
 const { TOLERANCIA_COMPROBANTE } = require("./comprobantes");
 const { cotizacionEnCurso } = require("./uber");
 const { leerOperativo } = require("./campania");
@@ -76,11 +77,12 @@ function plantillasDelDia(op, salidaFlash) {
 
 const agentEstadoOperativo = conClave(async (req, res) => {
   const op = await leerOperativo();
-  const [enCola, motos, pedidoActual, cotizacionUber] = await Promise.all([
+  const [enCola, motos, pedidoActual, cotizacionUber, carritoWeb] = await Promise.all([
     pedidosEnCola(),
     pedidosMoto(),
     pedidoEnCurso(req.query.telefono),
     cotizacionEnCurso(req.query.telefono),
+    carritoDelCliente(req.query.telefono),
   ]);
   const opciones = opcionesMoto(op, motos);
   const proximoUber = salidaUber(op, enCola);
@@ -99,6 +101,8 @@ const agentEstadoOperativo = conClave(async (req, res) => {
     mayorista: { minimoUnidades: MINIMO_MAYORISTA, agrupacion: op.mayoristaAgrupacion || "por_modelo", dolarEnPesos: Number(op.dolarMayorista) > 0 ? Number(op.dolarMayorista) : null, derivarSoloNegociacion: true },
     pedidoActual,
     cotizacionUber,
+    // El carrito de la web por el que se le escribió (carritos.js): { items, total, totalTexto, avisadoEn } o null.
+    carritoWeb,
     // La campaña que corre ahora (CYBER 028): el bot la menciona y sigue su mensaje.
     campania: op.campaniaActiva,
     // El envío gratis prendido en el panel: { desde } (solo moto en CABA), o null.

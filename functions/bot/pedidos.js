@@ -25,6 +25,7 @@ const { esPedidoEnCurso, estaPagado, restriccionCambio } = require("./seguimient
 const { TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido } = require("./comprobantes");
 const { precioParaElPedido, flashConTarifa, cerrarCotizaciones } = require("./uber");
 const { leerOperativo, envioGratisDe } = require("./campania");
+const { carritoAlCargarPedido } = require("./carritos");
 
 const ENVIO_LABEL = { moto: "🛵 Moto mensajería", uber: "⚡ Envío flash (Uber)", correo: "📦 Correo (Vía Cargo)", retiro: "🏪 Retiro en persona" };
 const CUENTAS_DE_COBRO = ["alias1", "alias2", "alias3", "alias4"];
@@ -495,6 +496,8 @@ async function procesarPedido(entrada) {
   }
   for (const c of usados) await vincularAlPedido(c.id, ref.id);
   await cerrarCotizaciones(telefono, ref.id, tipoEnvio, dir.texto);
+  // Un pedido nuevo cierra el carrito de la web de ese teléfono: recuperado si se le había escrito (carritos.js).
+  if (!refAnterior) await carritoAlCargarPedido(telefono, ref.id, total).catch((e) => console.error("[carritos]", e));
   const notas = [pagoDeMas ? `El cliente transfirió ${pesos(pagoDeMas)} de más: avisale que quedó anotado y que el equipo se lo devuelve.` : "", avisoSinContar.trim()].filter(Boolean);
   if (resultado.eraArmado) notas.push("El depósito ya lo había armado: volvió a pendiente para rearmarlo y el equipo recibe el aviso del cambio.");
   return ok({ pedidoId: ref.id, mensaje, total, salida: cuando, reutilizado: false, modificado: !!refAnterior, tipoEnvio,

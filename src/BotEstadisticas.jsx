@@ -23,6 +23,18 @@ const MOTIVOS = {
   error_del_agente: 'El bot falló al responder',
 };
 
+// Por qué no se le escribió a un carrito abandonado (functions/bot/carritos.js).
+const MOTIVOS_CARRITO = {
+  hablando_con_el_bot: 'Ya estaba hablando con el bot',
+  ya_se_le_escribio_esta_semana: 'Ya le habíamos escrito esa semana',
+  tiene_un_pedido_en_curso: 'Tenía un pedido en curso',
+  tiene_otro_carrito_mas_nuevo: 'Armó otro carrito después',
+  pasaron_24_horas: 'Pasaron más de 24 horas (tope del día o de noche)',
+  n8n_no_confirmo: 'No se pudo mandar',
+  no_salio: 'No se pudo mandar',
+  modo_prueba: 'En prueba (solo se le escribe al número de prueba)',
+};
+
 const PERIODOS = [{ dias: 7, label: 'Últimos 7 días' }, { dias: 30, label: 'Últimos 30 días' }];
 const porcentaje = (parte, total) => (total > 0 ? Math.round((parte / total) * 100) + '%' : '-');
 const fechaCorta = (dia) => `${dia.slice(8)}/${dia.slice(5, 7)}`;
@@ -32,6 +44,7 @@ export default function BotEstadisticas({ db, darkMode }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [periodo, setPeriodo] = useState(7);
+  const [carritos, setCarritos] = useState([]);
 
   const traer = useCallback(async () => {
     if (!db) return;
@@ -40,6 +53,9 @@ export default function BotEstadisticas({ db, darkMode }) {
     try {
       const snap = await getDocs(query(collection(db, 'bot_estadisticas'), orderBy('dia', 'desc'), limit(30)));
       setDias(snap.docs.map((d) => d.data()));
+      // Los carritos abandonados de la web: son pocos, se traen todos y se filtran por período.
+      const snapCarritos = await getDocs(collection(db, 'carritos_web'));
+      setCarritos(snapCarritos.docs.map((d) => d.data()));
     } catch (e) {
       setError('No se pudieron traer las estadísticas: ' + e.message);
     } finally {
@@ -67,6 +83,24 @@ export default function BotEstadisticas({ db, darkMode }) {
     }
     return t;
   }, { clientes: 0, mensajes: 0, resumenes: 0, pedidos: 0, clientesConPedido: 0, abandonos: 0, derivaciones: 0, porMotivo: {}, clientesPublicidad: 0, pedidosPublicidad: 0, porAnuncio: {} }), [visibles]);
+  const carritosDelPeriodo = useMemo(() => {
+    const desde = Date.now() - periodo * 86400000;
+    const lista = carritos.filter((c) => Date.parse(c.creadoEn || '') >= desde);
+    const contar = (...estados) => lista.filter((c) => estados.includes(c.estado)).length;
+    const sinEscribir = {};
+    for (const c of lista) if (['descartado', 'vencido', 'falla'].includes(c.estado)) {
+      const m = MOTIVOS_CARRITO[c.motivo] || c.motivo || 'Otro';
+      sinEscribir[m] = (sinEscribir[m] || 0) + 1;
+    }
+    return {
+      total: lista.length,
+      solos: contar('confirmado'),
+      escritos: contar('avisado', 'recuperado'),
+      recuperados: contar('recuperado'),
+      plata: lista.filter((c) => c.estado === 'recuperado').reduce((t, c) => t + (Number(c.totalPedido) || 0), 0),
+      sinEscribir: Object.entries(sinEscribir).sort((a, b) => b[1] - a[1]),
+    };
+  }, [carritos, periodo]);
   const motivos = Object.entries(totales.porMotivo).sort((a, b) => b[1] - a[1]);
   const anuncios = Object.entries(totales.porAnuncio).sort((a, b) => b[1].clientes - a[1].clientes);
 
@@ -198,6 +232,46 @@ export default function BotEstadisticas({ db, darkMode }) {
                       </li>
                     ))}
                   </ul>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className={tarjeta} style={fondo}>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Carritos abandonados de la web</p>
+            <p className={`text-xs mt-1 ${suave}`}>
+              Los que dejaron su WhatsApp en la web y no terminaron la compra. Si en una hora no hicieron el pedido, el bot les escribe una sola vez. Un carrito cuenta como recuperado si compró en los 3 días siguientes.
+            </p>
+            {carritosDelPeriodo.total === 0 ? (
+              <p className={`text-sm mt-2 ${suave}`}>Todavía no hay carritos en este período.</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-3">
+                  {[
+                    { label: 'Dejaron su WhatsApp', valor: String(carritosDelPeriodo.total), color: 'text-indigo-400' },
+                    { label: 'Terminaron solos', valor: String(carritosDelPeriodo.solos), color: darkMode ? 'text-zinc-200' : 'text-zinc-800' },
+                    { label: 'Les escribió el bot', valor: String(carritosDelPeriodo.escritos), color: 'text-sky-400' },
+                    { label: 'Recuperados', valor: `${carritosDelPeriodo.recuperados} (${porcentaje(carritosDelPeriodo.recuperados, carritosDelPeriodo.escritos)})`, color: 'text-emerald-400' },
+                    { label: 'Ventas recuperadas', valor: '$' + carritosDelPeriodo.plata.toLocaleString('es-AR'), color: 'text-emerald-400' },
+                  ].map((t) => (
+                    <div key={t.label}>
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 leading-tight">{t.label}</p>
+                      <p className={`text-xl font-black mt-1 tracking-tight ${t.color}`}>{t.valor}</p>
+                    </div>
+                  ))}
+                </div>
+                {carritosDelPeriodo.sinEscribir.length > 0 && (
+                  <>
+                    <p className={`text-xs mt-3 ${suave}`}>A los que no se les escribió:</p>
+                    <ul className="mt-1.5 space-y-1.5">
+                      {carritosDelPeriodo.sinEscribir.map(([motivo, n]) => (
+                        <li key={motivo} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="min-w-0 truncate">{motivo}</span>
+                          <span className="font-bold shrink-0">{n}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
               </>
             )}

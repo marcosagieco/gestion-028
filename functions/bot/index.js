@@ -8,6 +8,7 @@
 //   uber.js          agentCrearCotizacionUber, agentAvisosCotizacionUber
 //   sinstock.js      agentAvisosSinStock   el depósito marca «no hay stock» y el bot le avisa al cliente
 //   estadisticas.js  agentEstadisticasBot   los totales del día que manda n8n, para el panel
+//   carritos.js      carritoWeb (lo llama la web, con X-Web-Key), agentCarritosAbandonados   carritos abandonados
 //   stockpublico.js  stockPublico   PÚBLICO: qué sabores hay, para que la web de venta oculte lo agotado
 //   web.js           actualizarInfoWebDiario, agentActualizarInfoWeb   descripciones de productos de la web
 //
@@ -18,6 +19,7 @@ const { agentGuardarComprobante, agentComprobantesDeLaPausa, serveComprobante } 
 const { agentCrearCotizacionUber, agentAvisosCotizacionUber } = require("./uber");
 const { agentAvisosSinStock } = require("./sinstock");
 const { stockPublico } = require("./stockpublico");
+const { carritoWeb, agentCarritosAbandonados } = require("./carritos");
 const { agentEstadisticasBot } = require("./estadisticas");
 const { actualizarInfoWebDiario, agentActualizarInfoWeb } = require("./web");
 
@@ -33,6 +35,8 @@ module.exports = {
   agentAvisosSinStock,
   agentEstadisticasBot,
   stockPublico,
+  carritoWeb,
+  agentCarritosAbandonados,
   actualizarInfoWebDiario,
   agentActualizarInfoWeb,
 };

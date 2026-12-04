@@ -25,6 +25,7 @@ total, salida, cupo y validación del pago. El backend no lee la conversación: 
 | `bot/comprobantes.js` | `agentGuardarComprobante`, `agentComprobantesDeLaPausa`, `serveComprobante` y la tolerancia del pago |
 | `bot/uber.js` | `agentCrearCotizacionUber` y `agentAvisosCotizacionUber` |
 | `bot/sinstock.js` | `agentAvisosSinStock`: el depósito marca «No hay stock» y el bot le avisa al cliente |
+| `bot/carritos.js` | `carritoWeb` (lo llama la web) y `agentCarritosAbandonados`: carritos abandonados de la web |
 | `bot/stockpublico.js` | `stockPublico`: link público con qué sabores hay, para la web de venta |
 | `bot/estadisticas.js` | `agentEstadisticasBot` |
 | `bot/web.js` | `actualizarInfoWebDiario`, `agentActualizarInfoWeb` y la `infoWeb` de `agentBuscarCatalogo` |
@@ -50,6 +51,7 @@ Lo del día, en una sola llamada, antes de cada respuesta del agente.
   "mayorista": { "minimoUnidades": 10, "agrupacion": "por_modelo", "dolarEnPesos": 1585, "derivarSoloNegociacion": true },
   "pedidoActual": { "id": "…", "estado": "pendiente", "tipoEnvio": "moto", "descripcion": "…", "puedeAfirmarEnCamino": false, "puedeModificar": true, "cambio": {}, "detalle": {} },
   "cotizacionUber": { "id": "…", "estado": "cotizado", "montoUber": 7500, "venceEn": "…" },
+  "carritoWeb": { "items": [{ "producto": "Elfbar Ice King", "variante": "Peach", "cantidad": 2, "precio": 24500 }], "total": 49000, "totalTexto": "$49.000", "avisadoEn": "…" },
   "plantillas": { "FORMAS_DE_ENTREGA": "…", "ALIAS": "…", "PRECIOS_VAPES": "…", "STOCK_NICOTINA": "…" }
 }
 ```
@@ -249,6 +251,31 @@ minuto (el backend no llama al n8n).
 - Además, mientras no se resuelva, `agentEstadoOperativo.pedidoActual.sinStock` trae
   `{ faltantes: ["2x Elfbar Ice King Peach"], nota, avisadoAlCliente }`, para que el agente lo sepa cuando
   el cliente responde.
+
+## Carritos abandonados de la web — POST `carritoWeb` (la web) y GET/POST `agentCarritosAbandonados` (n8n)
+
+Si alguien deja su WhatsApp en el checkout de 028import.com y no hace el pedido, el bot le escribe **una sola
+vez** para retomarlo. Los pedidos de la web terminan en WhatsApp, así que "hizo el pedido" es que el bot le
+cargó uno a ese teléfono.
+
+- `carritoWeb` lo llama el **servidor** de la web (nunca el navegador) con `X-Web-Key` = `WEB_CARRITO_KEY` de
+  `functions/.env`, cada vez que cambia el carrito con el WhatsApp cargado:
+  `{ carritoId, telefono, nombre, items: [{ producto, variante, cantidad, precio }], total, link, confirmado? }`.
+  Solo celulares argentinos; el `link` solo si es de 028import.com. Con `confirmado: true` (terminó el
+  checkout) ya no se le escribe. Un carrito que ya se avisó no se pisa.
+- `GET agentCarritosAbandonados` devuelve `{ avisos: [{ carritoId, telefono, nombre, desde, mensaje }] }`, ya
+  reservados: n8n manda cada `mensaje` y confirma con `POST { carritoId, conversacion }`, o
+  `POST { carritoId, descartar: "hablando_con_el_bot" | "no_salio" }`. Uno reservado que no se confirma en una
+  hora queda como falla: nunca se manda dos veces.
+- Reglas para que WhatsApp no bloquee el número (no cambiarlas sin hablarlo): una hora sin novedades del
+  carrito; solo dentro de las 24 horas; de 10 a 21 (lo de la noche sale a la mañana); tope por día
+  (`settings/operativo.carritosTopeDiario`, 15 si no está); el mismo teléfono, a lo sumo uno cada 7 días; el texto
+  cambia de un cliente a otro; no se le escribe si ya hizo un pedido o tiene uno en curso.
+- Al cargar un pedido nuevo de ese teléfono, el carrito queda `recuperado` (con `pedidoId` y `totalPedido`) si
+  se le había escrito en los 3 días anteriores, o `confirmado` si todavía no. `agentEstadoOperativo.carritoWeb`
+  trae el carrito por el que se le escribió mientras no compre.
+- `carritos_web/{id}`: `estado` abierto → enviando → avisado → recuperado; o confirmado, descartado (`motivo`),
+  vencido, falla.
 
 ## Información de productos de la web — `actualizarInfoWebDiario` y POST `agentActualizarInfoWeb`
 
