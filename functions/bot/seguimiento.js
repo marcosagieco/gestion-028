@@ -106,4 +106,35 @@ async function pedidoEnCurso(telefono) {
   };
 }
 
-module.exports = { esPedidoEnCurso, estaPagado, restriccionCambio, pedidoEnCurso, nombreFaltante, sinStockActivo };
+// La memoria del cliente (Lucio, 05/12): su última compra entregada, para que el bot no le vuelva a preguntar
+// todo («¿te lo mando a la misma dirección?», «lo mismo que la última vez»). Solo pedidos del bot (son los que
+// tienen productos y dirección cargados por separado), entregados o finalizados, nunca cancelados ni el que
+// está en curso. null si nunca compró por acá.
+const fechaCorta = (iso) => { const f = fechaBA(new Date(instante(iso))); return f.slice(8, 10) + "/" + f.slice(5, 7) + "/" + f.slice(0, 4); };
+async function ultimaCompra(telefono, ahora = Date.now()) {
+  const tel = normalizarTelefono(telefono);
+  if (!tel) return null;
+  const snap = await db.collection("pedidos").where("telefono", "==", tel).get();
+  const compras = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((p) => p.estado !== "cancelado" && !p.canceladoAt && !esPedidoEnCurso(p, ahora)
+      && (p.finalizadoAt || p.entregadoEn || ["entregado", "finalizado"].includes(p.estado))
+      && Array.isArray(p.items) && p.items.length)
+    .sort((a, b) => (instante(b.createdAt) || 0) - (instante(a.createdAt) || 0));
+  const p = compras[0];
+  if (!p) return null;
+  const tipoEnvio = p.datosCorreo ? "correo" : p.tipoEnvio || null;
+  return {
+    fecha: fechaCorta(p.createdAt),
+    haceDias: Math.max(0, Math.floor((ahora - (instante(p.createdAt) || ahora)) / DIA)),
+    compras: compras.length,
+    items: p.items.map((i) => ({ producto: i.producto, variante: i.variante || "", cantidad: Number(i.cantidad) || 1 })),
+    tipoEnvio,
+    direccion: tipoEnvio === "moto" || tipoEnvio === "uber" ? { texto: p.direccion?.texto || "", referencias: p.direccion?.referencias || "" } : null,
+    datosCorreo: tipoEnvio === "correo" ? p.datosCorreo || null : null,
+    medioPago: p.medioPago || null,
+    cliente: p.cliente || null,
+    total: typeof p.total === "number" ? p.total : null,
+  };
+}
+
+module.exports = { esPedidoEnCurso, estaPagado, restriccionCambio, pedidoEnCurso, ultimaCompra, nombreFaltante, sinStockActivo };

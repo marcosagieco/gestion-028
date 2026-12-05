@@ -1229,6 +1229,22 @@ async function main() {
     }
   }
 
+  // ── Memoria del cliente (Lucio, 05/12): la última compra entregada, para no volver a preguntar todo ──
+  {
+    const tel = "5491177778888";
+    const base = { telefono: tel, origen: "bot_n8n", cliente: "Lucía Pérez", tipoEnvio: "moto", medioPago: "transferencia", total: 52000 };
+    store["pedidos/mem-vieja"] = { ...base, estado: "finalizado", finalizadoAt: "2026-09-10T20:00:00Z", createdAt: "2026-09-10T15:00:00Z", items: [{ producto: "ELFBAR ICE KING 40K", variante: "Peach", cantidad: 1 }], direccion: { texto: "Florida 500, San Nicolás" } };
+    store["pedidos/mem-ultima"] = { ...base, estado: "entregado", entregadoEn: "2026-10-01T20:00:00Z", createdAt: "2026-10-01T15:00:00Z", items: [{ producto: "IGNITE V400 ICE 40K", variante: "Mint", cantidad: 2 }], direccion: { texto: "Cabildo 2000, Belgrano", referencias: "3B" } };
+    store["pedidos/mem-cancelada"] = { ...base, estado: "cancelado", canceladoAt: "2026-10-03T15:00:00Z", createdAt: "2026-10-03T15:00:00Z", items: [{ producto: "FUME PRO 30K", cantidad: 5 }], direccion: { texto: "Otra 123" } };
+    const e = await conHora("2026-10-06T12:00:00", () => llamar(api.agentEstadoOperativo, { query: { telefono: "+54 9 11 7777-8888" } }));
+    const u = e.body.ultimaCompra;
+    ok("memoria: trae la última compra entregada (no la cancelada)", u && u.fecha === "01/10/2026" && u.items[0].producto === "IGNITE V400 ICE 40K" && u.items[0].cantidad === 2 && u.compras === 2, u);
+    ok("memoria: con dirección, entrega, pago y quién recibe", u && u.direccion.texto === "Cabildo 2000, Belgrano" && u.direccion.referencias === "3B" && u.tipoEnvio === "moto" && u.medioPago === "transferencia" && u.cliente === "Lucía Pérez" && u.haceDias === 5, u);
+    const nuevo = await llamar(api.agentEstadoOperativo, { query: { telefono: "5491100001111" } });
+    ok("memoria: quien nunca compró no trae nada", nuevo.body.ok && nuevo.body.ultimaCompra === null, nuevo.body.ultimaCompra);
+    for (const k of ["mem-vieja", "mem-ultima", "mem-cancelada"]) delete store[`pedidos/${k}`];
+  }
+
   // ── BLACK FRIDAY 028 (27/11): la campaña también reemplaza la lista THC; el pack de 3 se lee aunque diga el precio del 3ro ──
   {
     const blackThc = "🖤 LISTA PRECIOS THC — BLACK FRIDAY 028\n\n━━━━━━━━━━━━━━━\n\n💨 CÁPSULAS THC\n\n🔝🦾 CÁPSULAS 028 1ML — PREMIUM\n\n💰 1x $38.000\n🔥 2x $72.000\n🎯 3x $100.000 (el 3ro a solo 28.000)\n🚀 5x $155.000";
