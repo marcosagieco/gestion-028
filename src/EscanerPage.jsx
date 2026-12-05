@@ -86,7 +86,7 @@ export default function EscanerPage() {
   // La lista de stock de /operativo: en Salida, un código nuevo se ata a su renglón, así descuenta de ahí
   // (la Salida guardada se descuenta sola en el servidor: functions/stock-escaneo.js).
   const operativo = useOperativo(db);
-  const lineasStock = useMemo(() => operativo ? lineasDeStock(operativo) : [], [operativo]);
+  const lineasStock = useMemo(() => operativo ? lineasDeStock(operativo, { sinThc: true }) : [], [operativo]);
 
   const registrarCodigo = async ({ product, variant, operativo: ref, noDescuenta }) => {
     const { codigo, destino } = codigoSinRegistrar;

@@ -106,5 +106,21 @@ ok("pedido cancelado: no descuenta nada", objetivoDe(op, { ...ped, estado: "canc
 ok("pedido borrado: no descuenta nada", objetivoDe(op, null, codigos).objetivo.length === 0);
 ok("ítem marcado «no descuenta»: se saltea", objetivoDe(op, { estado: "armado", escaneoItems: [{ product: "X", cantidad: 1, noDescuenta: true }] }, {}).sinRenglon.length === 0);
 
+// ── THC: no se escanea ni se descuenta ──
+const opThc = { ...op, preciosThcTexto: "💰 LISTA PRECIOS THC - CLIENTES\n\n💨 CÁPSULAS THC\n\n💎 CÁPSULAS JEETER 1ML\n\n💰 1x $50.000\n\n🔥💎 HALF BAK’D SAUCED 4ML\n\n💰 1x $75.000", preciosVapesTexto: "❄️ *IGNITE V400 ICE 40K*\n1x $27.000\n🌌 *FUME PRO 30K*\n1x $25.000" };
+ok("THC: cápsulas del stock", L.esItemThc(opThc, { producto: "Cápsulas 028 1ml Premium", variante: "BH Sativa" }));
+ok("THC: cápsulas de la lista de precios", L.esItemThc(opThc, { producto: "CÁPSULAS JEETER 1ML", variante: "Berry White" }));
+ok("THC: descartable con apóstrofe", L.esItemThc(opThc, { product: "Half Bak'd Sauced 4ml", variant: "Pink picasso" }));
+ok("THC: dice THC", L.esItemThc(opThc, { producto: "Pen THC" }));
+ok("nicotina: no es THC", !L.esItemThc(opThc, { producto: "Fume Pro 30K", variante: "Black Ice" }) && !L.esItemThc(opThc, { producto: "Ignite V400 Ice", variante: "Strawberry" }));
+ok("perfume: no es THC", !L.esItemThc(opThc, { producto: "Perfume Asad", variante: "" }));
+ok("lineasDeStock sin THC", L.lineasDeStock(opThc, { sinThc: true }).every((l) => l.campo !== L.CAMPO_THC) && L.lineasDeStock(opThc, { sinThc: true }).length === 5);
+const conThc = objetivoDe(opThc, { estado: "armado", escaneoItems: [
+  { product: "Cápsulas 028 1ml Premium", variant: "BH Sativa", cantidad: 1 },
+  { product: "X", variant: "", cantidad: 1, operativo: ref("CÁPSULAS 028 1ML PREMIUM", "BH Sativa", "stockThcTexto") },
+  { product: "Fume Pro", variant: "Black Ice", cantidad: 1 },
+] }, {});
+ok("pedido con THC: solo descuenta la nicotina", conThc.objetivo.length === 1 && L.claveRef(conThc.objetivo[0].ref) === L.claveRef(BLACK) && conThc.sinRenglon.length === 0, conThc);
+
 console.log(fallas ? `\n${fallas} falla(s)` : "\nTodas pasaron.");
 process.exit(fallas ? 1 : 0);

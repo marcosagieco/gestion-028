@@ -16,7 +16,7 @@ import { rid, useCodigosBarra, derivarProductosConocidos, registrarCodigoBarra, 
 import { CajaEscaneo, RegistrarCodigoModal, FilaEscaneada, ElegirRenglonModal } from './escaneo/componentes';
 import AccesosRapidos from './navegacion/AccesosRapidos';
 import { hoyLocal, esProgramado, esFechaValida, fechaSalidaCorta, cambiosAlProgramar } from './pedidos/fechaSalida';
-import { sacarDeLaLista, lineasDeStock, refDeItem, claveRef } from './pedidos/stockOperativo';
+import { sacarDeLaLista, lineasDeStock, refDeItem, claveRef, esItemThc, CAMPO_THC } from './pedidos/stockOperativo';
 import { clienteDelPedido, tipoSugerido, anotarCompraDelCliente } from './pedidos/clientes';
 
 // --- Firebase: mismo patrón que FacturasPage.jsx — página 100% independiente de App.jsx,
@@ -339,7 +339,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
   const [error, setError] = useState('');
   // La lista de stock de /operativo: de qué renglón descuenta cada producto (ver functions/stock-escaneo.js).
   const op = useOperativo(db);
-  const lineas = useMemo(() => op ? lineasDeStock(op) : [], [op]);
+  const lineas = useMemo(() => op ? lineasDeStock(op, { sinThc: true }) : [], [op]);
   const textoDeRef = (ref) => {
     const l = ref && lineas.find(x => claveRef(x.ref) === claveRef(ref));
     return l ? `${l.modelo} · ${l.sabor}${l.cantidad !== null ? ` (quedan ${l.cantidad})` : ''}` : null;
@@ -383,8 +383,10 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
   };
 
   // De qué renglón descuenta cada fila: el elegido, el de su código o el único que coincide por nombre.
-  const refDeFila = (it) => (op && !it.noDescuenta) ? refDeItem(op, it, codigosBarra) : null;
-  const sinRenglon = op ? sesion.filter(it => !it.noDescuenta && !refDeFila(it)) : [];
+  // THC no se descuenta (Marcos, 02/12): si se escanea igual, queda anotado pero no toca el stock.
+  const esThcFila = (it) => !!op && (esItemThc(op, it) || refDeItem(op, it, codigosBarra)?.campo === CAMPO_THC);
+  const refDeFila = (it) => (op && !it.noDescuenta && !esThcFila(it)) ? refDeItem(op, it, codigosBarra) : null;
+  const sinRenglon = op ? sesion.filter(it => !it.noDescuenta && !esThcFila(it) && !refDeFila(it)) : [];
 
   const guardar = async () => {
     if (sesion.length === 0 || guardando) return;
@@ -396,7 +398,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
       const items = sesion.map(it => {
         const ref = refDeFila(it);
         return { codigo: it.codigo || null, product: it.product, variant: it.variant, cantidad: parseInt(it.cantidad) || 0,
-          ...(ref ? { operativo: ref } : {}), ...(it.noDescuenta ? { noDescuenta: true } : {}) };
+          ...(ref ? { operativo: ref } : {}), ...((it.noDescuenta || esThcFila(it)) ? { noDescuenta: true } : {}) };
       });
       await setDoc(doc(db, 'salidasDeposito', `pedido_${pedido.id}`), {
         pedidoId: pedido.id,
@@ -418,7 +420,7 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
     <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-0 sm:p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }}>
       <div style={{ maxHeight: 'min(92dvh, 92vh)' }} className={`w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 flex flex-col min-h-0 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>Escaneá lo que va en este pedido</p>
-        <p className={`text-xs mt-1 mb-4 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>Escaneá cada producto a medida que lo metés en la bolsa. Al guardar se descuenta solo de la lista de stock de /operativo.</p>
+        <p className={`text-xs mt-1 mb-4 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>Escaneá cada producto a medida que lo metés en la bolsa. Al guardar se descuenta solo de la lista de stock de /operativo. Los de THC no hace falta escanearlos.</p>
 
         <CajaEscaneo dm={dm} onScan={handleScan} disabled={!!codigoSinRegistrar || !!eligiendo} />
 
@@ -431,7 +433,9 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
             return (
               <FilaEscaneada key={it.uid} dm={dm} item={it} mostrarCosto={false}
                 onCambiar={p => cambiarFila(it.uid, p)} onQuitar={() => quitarFila(it.uid)}>
-                {op && (it.noDescuenta ? (
+                {op && (esThcFila(it) ? (
+                  <p className="text-[11.5px] font-semibold text-zinc-500">THC: no descuenta del stock</p>
+                ) : it.noDescuenta ? (
                   <button type="button" onClick={() => setEligiendo({ uid: it.uid })} className="text-[11.5px] font-semibold text-left text-zinc-500">
                     No está en la lista de stock: no descuenta · <span className="underline">cambiar</span>
                   </button>
@@ -490,14 +494,19 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
 // "Listo" pide el escaneo (Marcos, 01/12): lo escaneado es lo que se descuenta de la lista de stock de
 // /operativo (functions/stock-escaneo.js), así que sin escanear no se puede marcar armado. Si un producto no
 // tiene código o la lectora no anda, en el escaneo está «Agregar un producto sin código».
-const faltaEscanear = (pedido) => !pedido.escaneadoAt || !(pedido.escaneoItems || []).some(it => (parseInt(it.cantidad) || 0) > 0);
+// THC no se escanea (Marcos, 02/12): un pedido que es todo THC se puede marcar «Listo» directo.
+const esSoloThc = (pedido, op) => {
+  const items = Array.isArray(pedido.items) ? pedido.items.filter(it => it && it.producto) : [];
+  return !!op && items.length > 0 && items.every(it => esItemThc(op, it));
+};
+const faltaEscanear = (pedido, op) => !esSoloThc(pedido, op) && (!pedido.escaneadoAt || !(pedido.escaneoItems || []).some(it => (parseInt(it.cantidad) || 0) > 0));
 const textoConfirmarArmado = () => '¿Confirmás que armaste y empaquetaste este pedido?';
 const labelConfirmarArmado = () => 'Sí, ya lo empaqueté';
 
 function AvisoEscanearPrimero({ dm }) {
   return (
     <p className={`text-[12.5px] font-bold text-center ${dm ? 'text-amber-300' : 'text-amber-700'}`}>
-      Para marcar «Listo», primero escaneá los productos. Si alguno no tiene código, agregalo desde el escaneo.
+      Para marcar «Listo», primero escaneá los productos (los de THC no hace falta). Si alguno no tiene código, agregalo desde el escaneo.
     </p>
   );
 }
@@ -1160,6 +1169,7 @@ function ProgramarSalida({ pedido, dm }) {
 }
 
 function FocusCard({ pedido, dm, eyebrow, actionLabel, actionColor, onAction, onCancel, hideCancel = false, requireConfirm = false, extraAction, conEscaneo = false, sinUrgencia = false, db, codigosBarra, productosConocidos }) {
+  const opEscaneo = useOperativo(conEscaneo ? db : null); // para saber si es todo THC (no pide escaneo)
   const [entered, setEntered] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   useEffect(() => {
@@ -1226,8 +1236,8 @@ function FocusCard({ pedido, dm, eyebrow, actionLabel, actionColor, onAction, on
 
       <div className="flex flex-col gap-2 mt-1">
         {conEscaneo && <BotonEscanear pedido={pedido} dm={dm} db={db} codigosBarra={codigosBarra} productosConocidos={productosConocidos} />}
-        {conEscaneo && faltaEscanear(pedido) && <AvisoEscanearPrimero dm={dm} />}
-        <button onClick={() => (conEscaneo || requireConfirm) ? setShowConfirm(true) : onAction()} disabled={conEscaneo && faltaEscanear(pedido)}
+        {conEscaneo && faltaEscanear(pedido, opEscaneo) && <AvisoEscanearPrimero dm={dm} />}
+        <button onClick={() => (conEscaneo || requireConfirm) ? setShowConfirm(true) : onAction()} disabled={conEscaneo && faltaEscanear(pedido, opEscaneo)}
           className={`w-full h-16 rounded-2xl font-black text-lg text-white transition-all active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed ${actionColor}`}>
           {actionLabel}
         </button>
@@ -1308,7 +1318,7 @@ function MotoPendienteCard({ pedido, dm, onListo, onCancel, db, codigosBarra, pr
   // La zona ya no es obligatoria para poder confirmar: si la dirección cae afuera de las 8 zonas
   // definidas, no tiene sentido forzar a elegir una igual — se deja pasar sin zona (el recorrido la
   // trata como "fría" por defecto, ver recorridoEngine.js).
-  const puedeConfirmar = !!direccionData && !saving && !faltaEscanear(pedido);
+  const puedeConfirmar = !!direccionData && !saving && !faltaEscanear(pedido, operativo);
 
   const handleListo = async () => {
     if (!puedeConfirmar) return;
@@ -1425,7 +1435,7 @@ function MotoPendienteCard({ pedido, dm, onListo, onCancel, db, codigosBarra, pr
 
       <div className="flex flex-col gap-2 mt-1">
         <BotonEscanear pedido={pedido} dm={dm} db={db} codigosBarra={codigosBarra} productosConocidos={productosConocidos} />
-        {faltaEscanear(pedido) && <AvisoEscanearPrimero dm={dm} />}
+        {faltaEscanear(pedido, operativo) && <AvisoEscanearPrimero dm={dm} />}
         <button onClick={() => setShowConfirm(true)} disabled={!puedeConfirmar}
           className="w-full h-16 rounded-2xl font-black text-lg text-white transition-all active:scale-[0.97] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed">
           {saving ? 'Guardando...' : `Listo · ${nombreRepartidor(repartidorSel)}`}

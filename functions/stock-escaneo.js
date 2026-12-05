@@ -38,7 +38,10 @@ function objetivoDe(op, pedido, codigos, refs = {}) {
     if (it.noDescuenta) continue;
     const cantidad = parseInt(it.cantidad) || 0;
     if (cantidad <= 0) continue;
+    // THC no se descuenta (Marcos, 02/12): su lista se maneja a mano.
+    if (L.esItemThc(op, it)) continue;
     const ref = it.operativo?.campo ? it.operativo : (refs[claveItem(it)] || L.refDeItem(op, it, codigos));
+    if (ref?.campo === L.CAMPO_THC) continue;
     if (!ref) { sinRenglon.push(nombreItem(it)); continue; }
     nuevas[claveItem(it)] = ref;
     objetivo.push({ ref, cantidad });

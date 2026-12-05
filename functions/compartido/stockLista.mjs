@@ -13,6 +13,8 @@
 // oculta todo lo que no figura.
 
 export const LISTAS_STOCK = { stockNicotinaTexto: 'Nicotina', stockThcTexto: 'THC' };
+// THC no se escanea ni se descuenta (Marcos, 02/12): su lista se maneja a mano.
+export const CAMPO_THC = 'stockThcTexto';
 
 const sinAcentos = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 export const palabras = (s) => sinAcentos(s).toLowerCase().replace(/[^a-z0-9ñ\s]/g, ' ').split(/\s+/).filter(w => w.length > 0);
@@ -52,10 +54,48 @@ function parsear(lineas) {
 }
 const renglones = (op, campo) => String(op?.[campo] || '').split('\n');
 
+// ── ¿Es de THC? ──
+// Por el nombre: si coincide con un modelo de las listas de THC de /operativo (stock o precios) y no con
+// uno de nicotina. «Cápsulas Jeeter 1ml Berry White» → sí; «Fume Pro Black Ice» → no.
+const LISTAS_THC = ['stockThcTexto', 'preciosThcTexto'];
+const LISTAS_NICOTINA = ['stockNicotinaTexto', 'preciosVapesTexto'];
+const NO_ES_MODELO = new Set(['stock', 'lista', 'precios', 'precio', 'clientes', 'completo', 'actualizado', 'thc', 'vapes', 'import']);
+function modelosDe(op, campos) {
+  const out = [];
+  for (const campo of campos) {
+    for (const cruda of renglones(op, campo)) {
+      const linea = cruda.trim();
+      if (!linea || SEPARADOR.test(linea) || /\$\s*\d/.test(linea) || !esTitulo(linea)) continue;
+      const ws = palabras(linea.replace(CANTIDAD, '')).filter(w => !NO_ES_MODELO.has(w));
+      if (ws.length) out.push(ws);
+    }
+  }
+  return out;
+}
+const coincideModelo = (P, T) => T.filter(w => esta(w, P)).length / T.length >= 2 / 3;
+// También los modelos de THC que hoy no están en las listas (Dozo, Ghost, Astro…): los de THC se miden
+// en ml o gramos chicos («2.5ML», «3,5ML», «7ML»; los perfumes son de 50 ml para arriba) o son cápsulas,
+// baterías, pens, gomitas. Los vapes de nicotina se miden en pitadas («40K»).
+const PALABRAS_THC = ['thc', 'elfthc', 'capsula', 'capsulas', 'cartucho', 'cartuchos', 'gummies', 'gomitas', 'rosin', 'bateria', 'pen'];
+const MEDIDA_THC = /(\d+(?:[.,]\d+)?)\s*(ml|g|gr)\b/i;
+export function esProductoThc(op, nombre) {
+  const P = palabras(nombre);
+  if (!P.length) return false;
+  if (P.includes('thc')) return true;
+  const medida = String(nombre || '').match(MEDIDA_THC);
+  const porNombre = P.some(w => PALABRAS_THC.includes(w)) || (medida && parseFloat(medida[1].replace(',', '.')) <= 10);
+  if (!porNombre && !modelosDe(op, LISTAS_THC).some(T => coincideModelo(P, T))) return false;
+  return !modelosDe(op, LISTAS_NICOTINA).some(T => coincideModelo(P, T));
+}
+// Un ítem de pedido ({ producto, variante }) o escaneado ({ product, variant }).
+export const esItemThc = (op, it) => esProductoThc(op, `${it?.producto || it?.product || ''} ${it?.variante || it?.variant || ''}`);
+
 // Todos los sabores de las dos listas, para elegir uno a mano: [{ campo, lista, modelo, sabor, ref, cantidad, linea }].
-export function lineasDeStock(op) {
+// Con { sinThc: true }, solo los de nicotina (los que descuenta el escaneo).
+export function lineasDeStock(op, { sinThc = false } = {}) {
   const out = [];
   for (const [campo, lista] of Object.entries(LISTAS_STOCK)) {
+    if (sinThc && campo === CAMPO_THC) continue;
     for (const r of parsear(renglones(op, campo))) {
       if (r.tipo !== 'sabor') continue;
       out.push({ campo, lista, modelo: textoLimpio(r.titulo.linea), sabor: textoLimpio(r.linea), cantidad: r.cantidad, linea: r.linea.trim(),
