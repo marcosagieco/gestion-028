@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
-import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Trash2, RotateCcw, FileText } from 'lucide-react';
+import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
+import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Trash2, RotateCcw, FileText, Pencil } from 'lucide-react';
+import CorregirCobroModal from './CorregirCobroModal';
 import { METODO_POR_ID, diaLocal, formatARS, formatUSD, labelMetodo, labelPago } from './cobro';
 import { repartidorConfig, repartidorDe } from './repartidores';
 import { costoMotomensajeriaEstimado } from './motomensajeria';
@@ -435,6 +436,19 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
       setViendo({ cargando: false, fotos: [], error: e.message });
     }
   };
+  // --- corregir cómo pagó una entrega (solo el depósito) ---
+  const [corrigiendo, setCorrigiendo] = useState(null); // el pedido
+  const guardarCorreccion = async (nuevos) => {
+    const p = corrigiendo;
+    await updateDoc(doc(db, 'pedidos', p.id), {
+      'cobroEntrega.pagos': nuevos,
+      'cobroEntrega.correcciones': arrayUnion({ antes: p.cobroEntrega?.pagos || [], despues: nuevos, por: 'depósito (cierre de caja)', en: new Date().toISOString() }),
+    });
+    setCorrigiendo(null);
+    avisar('Corregido. La cuenta ya se recalculó.');
+  };
+  const corregido = (p) => (p?.cobroEntrega?.correcciones?.length ? ' · corregido por el depósito' : '');
+
   const [abiertoCierre, setAbiertoCierre] = useState(null);
   const [detalle, setDetalle] = useState(null); // qué parte del detalle está desplegada
   const [mensajeAbierto, setMensajeAbierto] = useState(null); // renglón con el pedido desplegado
@@ -460,7 +474,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
   // Un renglón de la cuenta: "texto ......... $monto". Con `pedido`, abajo aparece "Ver pedido",
   // que despliega el mensaje con el que se cargó el pedido en la web (el mismo de Pedidos reparto).
-  const fila = (key, izq, der, { signo, fuerte, ayuda, borrar, p, pedido } = {}) => {
+  const fila = (key, izq, der, { signo, fuerte, ayuda, borrar, p, pedido, corregir } = {}) => {
     const abierto = pedido && mensajeAbierto === key;
     return (
       <div key={key} className="py-1.5">
@@ -468,7 +482,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
           <span className={`min-w-0 ${fuerte ? `text-[15px] font-black ${tx}` : `text-[14px] ${tx}`}`}>
             {izq}
             {ayuda && <span className={`block text-[12px] font-normal ${suave}`}>{ayuda}</span>}
-            {(pedido || p?.cobroEntrega?.fotos?.length > 0 || borrar) && (
+            {(pedido || p?.cobroEntrega?.fotos?.length > 0 || borrar || corregir) && (
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                 {pedido && (
                   <button onClick={() => setMensajeAbierto(abierto ? null : key)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400">
@@ -477,6 +491,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                 )}
                 {p?.cobroEntrega?.fotos?.length > 0 && (
                   <button onClick={() => verComprobantes(p)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400"><ImageIcon size={13}/> Ver comprobante</button>
+                )}
+                {corregir && (
+                  <button onClick={() => setCorrigiendo(corregir)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500"><Pencil size={12}/> Corregir pago</button>
                 )}
                 {borrar && <button onClick={borrar} title="Borrar" className="text-rose-400"><Trash2 size={13}/></button>}
               </span>
@@ -673,10 +690,10 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                 {recibidoPorDia.map(([k, filas]) => (
                   <div key={k}>
                     {recibidoPorDia.length > 1 && <p className={`text-[11px] font-black uppercase tracking-widest mt-2 ${suave}`}>{nombreDia(k)}</p>}
-                    {filas.map((f, i) => fila(`${f.p.id}${i}`, lugar(f.p), formatARS(f.monto), { ayuda: comoLoRecibio(f.medioPago), p: f.p, pedido: f.p }))}
+                    {filas.map((f, i) => fila(`${f.p.id}${i}`, lugar(f.p), formatARS(f.monto), { ayuda: comoLoRecibio(f.medioPago) + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
                   </div>
                 ))}
-                {c.dolares.map((f, i) => fila(`usd${i}`, lugar(f.p), formatUSD(f.monto), { ayuda: 'en dólares (va aparte)', p: f.p, pedido: f.p }))}
+                {c.dolares.map((f, i) => fila(`usd${i}`, lugar(f.p), formatUSD(f.monto), { ayuda: 'en dólares (va aparte)' + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
               </>)}
 
             {plegable('viajes', '🛵 Viajes que le pagás', `$1.000 por km (Google Maps), mínimo $3.000${c.totalGastos ? ' · más gastos' : ''}`,
@@ -687,7 +704,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
             {c.directo.length > 0 && plegable('directo', '🏦 Entró directo a tus cuentas', 'Alias 3 u otro medio. No pasa por la moto: no se suma, es para controlar',
               formatARS(c.totalDirecto), <>
-                {c.directo.map((f, i) => fila(`d${i}`, lugar(f.p), formatARS(f.monto), { ayuda: f.antes ? 'pagó antes del envío' : labelPago(f), p: f.antes ? null : f.p, pedido: f.p }))}
+                {c.directo.map((f, i) => fila(`d${i}`, lugar(f.p), formatARS(f.monto), { ayuda: f.antes ? 'pagó antes del envío' : labelPago(f) + corregido(f.p), p: f.antes ? null : f.p, pedido: f.p, corregir: puedeCerrar && !f.antes ? f.p : null }))}
               </>)}
           </>}
 
@@ -859,6 +876,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
         </div>
       </div>
 
+      {corrigiendo && (
+        <CorregirCobroModal dm={dm} pedido={corrigiendo} lugar={lugar(corrigiendo)} onGuardar={guardarCorreccion} onCancelar={() => setCorrigiendo(null)} />
+      )}
       {viendo && (
         <div className="fixed inset-0 z-[400] bg-black/90 flex flex-col" onClick={() => setViendo(null)}>
           <div className="flex justify-end p-3" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top))' }}>
