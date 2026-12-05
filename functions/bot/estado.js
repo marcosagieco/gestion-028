@@ -82,7 +82,8 @@ const agentEstadoOperativo = conClave(async (req, res) => {
     pedidosMoto(),
     pedidoEnCurso(req.query.telefono),
     cotizacionEnCurso(req.query.telefono),
-    carritoDelCliente(req.query.telefono),
+    // Si falla la lectura del carrito, el estado del día sale igual: el carrito es un dato extra.
+    carritoDelCliente(req.query.telefono).catch((e) => { console.error("[carritos]", e.message); return null; }),
   ]);
   const opciones = opcionesMoto(op, motos);
   const proximoUber = salidaUber(op, enCola);
