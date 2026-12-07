@@ -3,7 +3,7 @@ import { esProgramado } from './pedidos/fechaSalida';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   initializeFirestore, getFirestore, collection, query, orderBy, onSnapshot,
-  doc, getDoc, setDoc, updateDoc, writeBatch,
+  doc, getDoc, setDoc, updateDoc, writeBatch, addDoc,
   persistentLocalCache, persistentMultipleTabManager,
 } from 'firebase/firestore';
 import {
@@ -126,6 +126,17 @@ function ConfirmModal({ dm, title, text, confirmLabel = 'Aceptar', onConfirm, on
 // motivo, el registro no dice nada útil ni al repartidor ni al depósito.
 function EntregaFallidaModal({ dm, pedido, onConfirm, onCancel }) {
   const [motivo, setMotivo] = useState('');
+  // ¿Llegó a ir? Si fue, el viaje se le paga igual (queda anotado en su caja); si no fue, no.
+  const [fue, setFue] = useState(null);
+  const opcion = (valor, titulo, ayuda) => (
+    <button type="button" onClick={() => setFue(valor)}
+      className={`w-full rounded-2xl border-2 px-3.5 py-3 text-left transition-all active:scale-[0.98] ${fue === valor
+        ? 'border-amber-500 bg-amber-500/[0.12]'
+        : (dm ? 'border-white/[0.08]' : 'border-zinc-200')}`}>
+      <span className={`block text-[15px] font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{titulo}</span>
+      <span className={`block text-xs mt-0.5 ${dm ? 'text-zinc-400' : 'text-zinc-500'}`}>{ayuda}</span>
+    </button>
+  );
   return (
     <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 animate-in fade-in duration-150"
       style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }}
@@ -134,12 +145,16 @@ function EntregaFallidaModal({ dm, pedido, onConfirm, onCancel }) {
         className={`w-full max-w-sm rounded-3xl border p-5 shadow-2xl animate-in zoom-in-95 duration-150 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black text-center mb-1.5 ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>¿Por qué no se pudo entregar?</p>
         <p className={`text-sm text-center leading-snug mb-1 ${dm ? 'text-zinc-400' : 'text-zinc-600'}`}>{pedido.direccion?.texto}</p>
-        <p className={`text-xs text-center leading-snug mb-4 ${dm ? 'text-amber-300/80' : 'text-amber-700'}`}>El pedido se cancela y sale de tu recorrido.</p>
+        <p className={`text-xs text-center leading-snug mb-3 ${dm ? 'text-amber-300/80' : 'text-amber-700'}`}>El pedido se cancela y sale de tu recorrido.</p>
+        <div className="flex flex-col gap-2 mb-3">
+          {opcion(true, 'Fui hasta ahí y no pude entregar', 'El viaje se te paga igual.')}
+          {opcion(false, 'No fui', 'No llegué a ir. No se cobra el viaje.')}
+        </div>
         <textarea value={motivo} onChange={e => setMotivo(e.target.value)} rows={3} autoFocus
           placeholder="Ej: no atendió, no había nadie, rechazó el pedido..."
           className={`w-full rounded-xl border p-3 text-sm resize-none outline-none transition-all focus:ring-2 focus:ring-amber-500/30 mb-4 ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100 placeholder-zinc-600' : 'bg-white border-zinc-200 text-zinc-900'}`} />
         <div className="flex flex-col gap-2">
-          <button onClick={() => onConfirm(motivo.trim())} disabled={!motivo.trim()}
+          <button onClick={() => onConfirm(motivo.trim(), fue)} disabled={!motivo.trim() || fue === null}
             className="w-full h-14 rounded-2xl font-black text-base text-white transition-all active:scale-[0.97] bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
             <AlertTriangle size={18}/> Cancelar pedido
           </button>
@@ -616,19 +631,35 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
   // donde está, igual que al entregar. El motivo también queda en intentosFallidos (historial).
   // No se cobra motomensajería: solo se paga el km real cuando la entrega se concreta (ver
   // medirCostoMotomensajeriaReal en handleEntregado).
-  const handleEntregaFallida = async (pedido, motivo) => {
+  // Si el repartidor fue hasta ahí, el viaje se le paga igual: queda como «viaje» en su caja
+  // (cajaMovimientos), medido por calle como cualquier entrega. Si no fue, no se anota nada.
+  const handleEntregaFallida = async (pedido, motivo, fue) => {
     if (marcandoFallidaId || !motivo?.trim()) return;
     setMarcandoFallidaId(pedido.id);
     try {
       const posActual = await getPosicionActual();
       const nowIso = new Date().toISOString();
-      const intentos = [...(pedido.intentosFallidos || []), { motivo: motivo.trim(), fecha: nowIso }];
+      const intentos = [...(pedido.intentosFallidos || []), { motivo: motivo.trim(), fecha: nowIso, fue: !!fue }];
       await updateDoc(doc(db, 'pedidos', pedido.id), {
         estado: 'cancelado',
         canceladoAt: nowIso,
-        motivoCancelacion: `Problema en la entrega (${yo.nombre}): ${motivo.trim()}`,
+        motivoCancelacion: `Problema en la entrega (${yo.nombre}, ${fue ? 'fue hasta ahí' : 'no fue'}): ${motivo.trim()}`,
         intentosFallidos: intentos,
       });
+
+      if (fue) {
+        medirCostoMotomensajeriaReal(pedido.direccion)
+          .catch(() => null)
+          .then(costo => {
+            const valor = costo || costoMotomensajeriaEstimado(pedido.direccion) || { km: 0, monto: 3000 };
+            return addDoc(collection(db, 'cajaMovimientos'), {
+              repartidor, tipo: 'viaje', monto: valor.monto || 0, km: valor.km || 0, pedidoId: pedido.id,
+              nota: `${(pedido.direccion?.texto || pedido.cliente || 'Sin dirección').split(',')[0].trim()} — fue y no pudo entregar: ${motivo.trim()}`,
+              fecha: nowIso, cierreId: null, automatico: true,
+            });
+          })
+          .catch(err => console.error('viaje sin entrega:', err));
+      }
 
       const restantes = stopsRaw.filter(p => p.id !== pedido.id);
       if (restantes.length === 0) {
@@ -642,7 +673,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
         await setDoc(doc(db, 'recorridos', yo.docRecorrido), { estado: 'en_calle', salidaEn: recorrido?.salidaEn || nowIso, paradaCongelada: ordenado[0].id });
       }
 
-      showToast('Pedido cancelado — salió de tu recorrido');
+      showToast(fue ? 'Pedido cancelado — el viaje quedó anotado en tu caja' : 'Pedido cancelado — salió de tu recorrido');
     } catch (e) {
       showToast('Error al registrar el intento: ' + e.message, 'error');
     } finally {
@@ -854,7 +885,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
 
       {fallidaPedido && (
         <EntregaFallidaModal dm={dm} pedido={fallidaPedido}
-          onConfirm={(motivo) => { const p = fallidaPedido; setFallidaPedido(null); handleEntregaFallida(p, motivo); }}
+          onConfirm={(motivo, fue) => { const p = fallidaPedido; setFallidaPedido(null); handleEntregaFallida(p, motivo, fue); }}
           onCancel={() => setFallidaPedido(null)} />
       )}
 

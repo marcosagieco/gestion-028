@@ -20,14 +20,18 @@ const textoSumas = (t) => [t.ARS ? formatARS(t.ARS) : null, t.USD ? formatUSD(t.
 
 export default function CorregirCobroModal({ dm, pedido, lugar, onGuardar, onCancelar }) {
   const originales = pedido.cobroEntrega?.pagos || [];
-  const [lineas, setLineas] = useState(() => originales.map(p => ({ uid: uid(), medioPago: p.medioPago, monto: String(p.monto ?? ''), detalle: p.detalle || '' })));
+  const yaPagadoAntes = !!pedido.cobroEntrega?.yaPagado;
+  const [yaPagado, setYaPagado] = useState(yaPagadoAntes);
+  const [lineas, setLineas] = useState(() => originales.length
+    ? originales.map(p => ({ uid: uid(), medioPago: p.medioPago, monto: String(p.monto ?? ''), detalle: p.detalle || '' }))
+    : [{ uid: uid(), medioPago: '', monto: typeof pedido.total === 'number' ? String(pedido.total) : '', detalle: '' }]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
   const actualizar = (id, cambios) => setLineas(ls => ls.map(l => l.uid === id ? { ...l, ...cambios } : l));
-  const nuevos = lineas.map(l => ({ medioPago: l.medioPago, monto: montoNum(l.monto), ...(METODO_POR_ID[l.medioPago]?.conDetalle ? { detalle: l.detalle.trim() } : {}) }));
-  const valido = lineas.length > 0 && lineas.every(l => l.medioPago && montoNum(l.monto) > 0 && (!METODO_POR_ID[l.medioPago]?.conDetalle || l.detalle.trim()));
-  const igual = JSON.stringify(nuevos) === JSON.stringify(originales.map(p => ({ medioPago: p.medioPago, monto: Number(p.monto) || 0, ...(METODO_POR_ID[p.medioPago]?.conDetalle ? { detalle: (p.detalle || '').trim() } : {}) })));
+  const nuevos = yaPagado ? [] : lineas.map(l => ({ medioPago: l.medioPago, monto: montoNum(l.monto), ...(METODO_POR_ID[l.medioPago]?.conDetalle ? { detalle: l.detalle.trim() } : {}) }));
+  const valido = yaPagado || lineas.length > 0 && lineas.every(l => l.medioPago && montoNum(l.monto) > 0 && (!METODO_POR_ID[l.medioPago]?.conDetalle || l.detalle.trim()));
+  const igual = yaPagado === yaPagadoAntes && JSON.stringify(nuevos) === JSON.stringify(originales.map(p => ({ medioPago: p.medioPago, monto: Number(p.monto) || 0, ...(METODO_POR_ID[p.medioPago]?.conDetalle ? { detalle: (p.detalle || '').trim() } : {}) })));
   const antes = sumas(originales);
   const despues = sumas(nuevos);
 
@@ -35,7 +39,7 @@ export default function CorregirCobroModal({ dm, pedido, lugar, onGuardar, onCan
     if (!valido || igual || guardando) return;
     setGuardando(true);
     setError('');
-    try { await onGuardar(nuevos); }
+    try { await onGuardar({ pagos: nuevos, yaPagado }); }
     catch (e) { setError('No se pudo guardar: ' + e.message); setGuardando(false); }
   };
 
@@ -49,10 +53,18 @@ export default function CorregirCobroModal({ dm, pedido, lugar, onGuardar, onCan
         className={`w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl border-t sm:border p-5 flex flex-col min-h-0 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black ${tx}`}>Corregir cómo pagó</p>
         <p className={`text-[13px] ${suave}`}>{lugar}{typeof pedido.total === 'number' ? ` · pedido de ${formatARS(pedido.total)}` : ''}</p>
-        <p className={`text-[12.5px] mt-1 ${suave}`}>La moto anotó: <b className={tx}>{originales.map(p => `${labelPago(p)} ${METODO_POR_ID[p.medioPago]?.moneda === 'USD' ? formatUSD(p.monto) : formatARS(p.monto)}`).join(' + ') || 'nada'}</b></p>
+        <p className={`text-[12.5px] mt-1 ${suave}`}>La moto anotó: <b className={tx}>{yaPagadoAntes ? 'ya estaba pagado (no cobró nada)' : originales.map(p => `${labelPago(p)} ${METODO_POR_ID[p.medioPago]?.moneda === 'USD' ? formatUSD(p.monto) : formatARS(p.monto)}`).join(' + ') || 'nada'}</b></p>
+        <p className={`text-[12px] mt-1.5 rounded-xl px-3 py-2 ${dm ? 'bg-white/[0.04] text-zinc-400' : 'bg-zinc-50 text-zinc-500'}`}>
+          <b className={tx}>Alias 3</b>: entró a tu cuenta, la moto no lo rinde. <b className={tx}>A su cuenta</b>, efectivo y dólares: lo tiene la moto y te lo tiene que dar.
+        </p>
+        <button type="button" onClick={() => setYaPagado(v => !v)}
+          className={`mt-2 w-full min-h-10 px-3 py-1.5 rounded-xl border text-left text-[12.5px] font-bold flex items-center gap-2 ${yaPagado ? 'bg-indigo-500 border-transparent text-white' : (dm ? 'border-white/[0.08] text-zinc-300' : 'border-zinc-200 text-zinc-700')}`}>
+          <span className={`w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center ${yaPagado ? 'bg-white border-white text-indigo-500' : (dm ? 'border-zinc-500' : 'border-zinc-400')}`}>{yaPagado ? '✓' : ''}</span>
+          Ya estaba pagado antes del envío (la moto no cobró nada)
+        </button>
 
         <div className="flex-1 min-h-0 overflow-y-auto mt-3 space-y-3">
-          {lineas.map(l => (
+          {!yaPagado && lineas.map(l => (
             <div key={l.uid} className={`rounded-2xl border p-3 space-y-2 ${dm ? 'border-white/[0.08]' : 'border-zinc-200'}`}>
               <div className="grid grid-cols-3 gap-1.5">
                 {METODOS_COBRO.map(m => (
@@ -78,14 +90,14 @@ export default function CorregirCobroModal({ dm, pedido, lugar, onGuardar, onCan
               )}
             </div>
           ))}
-          <button type="button" onClick={() => setLineas(ls => [...ls, { uid: uid(), medioPago: '', monto: '', detalle: '' }])}
+          {!yaPagado && <button type="button" onClick={() => setLineas(ls => [...ls, { uid: uid(), medioPago: '', monto: '', detalle: '' }])}
             className={`w-full h-10 rounded-xl border border-dashed text-[13px] font-bold flex items-center justify-center gap-1.5 ${dm ? 'border-white/[0.15] text-zinc-300' : 'border-zinc-300 text-zinc-600'}`}>
             <Plus size={15}/> Agregar otro pago (pagó con dos métodos)
-          </button>
+          </button>}
         </div>
 
         <p className={`text-[12.5px] font-bold mt-3 ${suave}`}>
-          Total: {textoSumas(antes)} → <span className={tx}>{textoSumas(despues)}</span>
+          Cobrado al entregar: {yaPagadoAntes ? 'nada' : textoSumas(antes)} → <span className={tx}>{yaPagado ? 'nada' : textoSumas(despues)}</span>
         </p>
         <p className={`text-[11.5px] ${suave}`}>Queda anotado que lo corregiste vos, con lo que había puesto la moto.</p>
         {error && <p className="text-[13px] font-bold text-rose-500 mt-1">{error}</p>}
