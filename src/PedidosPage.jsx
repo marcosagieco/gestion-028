@@ -406,10 +406,26 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
         items,
         createdAt: ahora,
       });
-      await updateDoc(doc(db, 'pedidos', pedido.id), { escaneadoAt: ahora, escaneoItems: items });
+      await updateDoc(doc(db, 'pedidos', pedido.id), { escaneadoAt: ahora, escaneoItems: items, esTodoThc: false });
       onCerrar();
     } catch (e) {
       setError('No se pudo guardar el escaneo: ' + e.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  // «Es todo THC»: el pedido no se escanea ni descuenta nada (para los que el sistema no reconoce solo,
+  // por ejemplo los cargados a mano). Se puede desmarcar.
+  const marcarTodoThc = async (valor) => {
+    if (guardando) return;
+    setGuardando(true);
+    setError('');
+    try {
+      await updateDoc(doc(db, 'pedidos', pedido.id), { esTodoThc: valor });
+      if (valor) onCerrar();
+    } catch (e) {
+      setError('No se pudo guardar: ' + e.message);
     } finally {
       setGuardando(false);
     }
@@ -458,6 +474,19 @@ function EscanearEmpaqueModal({ dm, pedido, db, codigosBarra, productosConocidos
           + Agregar un producto sin código
         </button>
 
+        {pedido.esTodoThc ? (
+          <button type="button" onClick={() => marcarTodoThc(false)} disabled={guardando}
+            className={`w-full min-h-11 mb-2 px-3 py-1.5 rounded-xl font-bold text-sm border-2 disabled:opacity-40 ${dm ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/[0.08]' : 'border-emerald-300 text-emerald-700 bg-emerald-50'}`}>
+            ✓ Marcado como todo THC: no hace falta escanear · tocá para desmarcar
+          </button>
+        ) : sesion.length === 0 && (
+          <button type="button" onClick={() => marcarTodoThc(true)} disabled={guardando}
+            className={`w-full min-h-11 mb-2 px-3 py-1.5 rounded-xl font-bold text-sm border-2 disabled:opacity-40 ${dm ? 'border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/[0.08]' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}`}>
+            🌿 Este pedido es todo THC — no escanear
+            <span className={`block text-[11px] font-semibold ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>No descuenta nada del stock. Si lleva algo de nicotina, escaneá solo eso.</span>
+          </button>
+        )}
+
         {error && <p className="text-xs font-semibold text-red-500 mb-2">{error}</p>}
 
         <button onClick={guardar} disabled={sesion.length === 0 || guardando || !op}
@@ -499,7 +528,7 @@ const esSoloThc = (pedido, op) => {
   const items = Array.isArray(pedido.items) ? pedido.items.filter(it => it && it.producto) : [];
   return !!op && items.length > 0 && items.every(it => esItemThc(op, it));
 };
-const faltaEscanear = (pedido, op) => !esSoloThc(pedido, op) && (!pedido.escaneadoAt || !(pedido.escaneoItems || []).some(it => (parseInt(it.cantidad) || 0) > 0));
+const faltaEscanear = (pedido, op) => !pedido.esTodoThc && !esSoloThc(pedido, op) && (!pedido.escaneadoAt || !(pedido.escaneoItems || []).some(it => (parseInt(it.cantidad) || 0) > 0));
 const textoConfirmarArmado = () => '¿Confirmás que armaste y empaquetaste este pedido?';
 const labelConfirmarArmado = () => 'Sí, ya lo empaqueté';
 
