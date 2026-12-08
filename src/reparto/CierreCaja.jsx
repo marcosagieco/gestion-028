@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
 import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Trash2, RotateCcw, FileText, Pencil } from 'lucide-react';
 import CorregirCobroModal from './CorregirCobroModal';
 import { METODO_POR_ID, diaLocal, formatARS, formatUSD, labelMetodo, labelPago } from './cobro';
 import { repartidorConfig, repartidorDe } from './repartidores';
-import { costoMotomensajeriaEstimado } from './motomensajeria';
+import { costoMotomensajeriaEstimado, medirCostoMotomensajeriaReal } from './motomensajeria';
 
 // Cierre de caja con cada motomensajero, con la misma forma que el cierre que se armaba a mano y se
 // mandaba por WhatsApp:
@@ -458,6 +458,35 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
   // Cómo pagó, en corto, para el renglón de los viajes.
   const comoPago = (p) => p?.cobroEntrega?.yaPagado ? 'ya estaba pagado'
     : (p?.cobroEntrega?.pagos || []).map(pg => `${labelPago(pg)} ${pg.medioPago === 'usd' ? formatUSD(pg.monto) : formatARS(pg.monto)}`).join(' + ') || 'sin cobro anotado';
+  // --- viajes que quedaron «estimados» ---
+  // La medición por calle se hace en el celular de la moto al tocar «Entregado»; si ahí falla (sin
+  // señal, cerró la página, Google no respondió) el viaje queda con el estimado en línea recta, que
+  // da menos km. Acá, en el depósito, se vuelven a medir solos al abrir el cierre.
+  const medidos = useRef(new Set());
+  const [errorMedir, setErrorMedir] = useState({}); // { idPedido: motivo }
+  const medirViaje = async (v) => {
+    try {
+      const valor = await medirCostoMotomensajeriaReal(v.p.direccion);
+      if (!valor) throw new Error('Google no encontró una ruta');
+      await updateDoc(doc(db, 'pedidos', v.p.id), v.p.motomensajeria
+        ? { 'motomensajeria.km': valor.km, 'motomensajeria.monto': valor.monto, 'motomensajeria.exacto': true }
+        : { motomensajeria: { ...valor, pagado: false } });
+      setErrorMedir(e => { const n = { ...e }; delete n[v.p.id]; return n; });
+    } catch (e) {
+      setErrorMedir(prev => ({ ...prev, [v.p.id]: e.message || 'error' }));
+    }
+  };
+  const viajesDeLaMoto = cuentas[sel].viajes;
+  useEffect(() => {
+    if (!puedeCerrar) return;
+    const faltan = viajesDeLaMoto.filter(v => v.estimado && !v.p.motomensajeria?.ajuste && !medidos.current.has(v.p.id)
+      && typeof v.p.direccion?.lat === 'number' && Date.now() - new Date(v.p.entregadoEn).getTime() > 2 * 60e3);
+    if (!faltan.length) return;
+    faltan.forEach(v => medidos.current.add(v.p.id));
+    (async () => { for (const v of faltan) await medirViaje(v); })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viajesDeLaMoto, puedeCerrar]);
+
   // --- ajustar lo que se le paga por un viaje (solo el depósito) ---
   const [ajustando, setAjustando] = useState(null); // { v, monto, nota }
   const guardarAjuste = async () => {
@@ -505,7 +534,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
   // Un renglón de la cuenta: "texto ......... $monto". Con `pedido`, abajo aparece "Ver pedido",
   // que despliega el mensaje con el que se cargó el pedido en la web (el mismo de Pedidos reparto).
-  const fila = (key, izq, der, { signo, fuerte, ayuda, borrar, p, pedido, corregir, ajustar } = {}) => {
+  const fila = (key, izq, der, { signo, fuerte, ayuda, borrar, p, pedido, corregir, ajustar, medir } = {}) => {
     const abierto = pedido && mensajeAbierto === key;
     return (
       <div key={key} className="py-1.5">
@@ -513,7 +542,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
           <span className={`min-w-0 ${fuerte ? `text-[15px] font-black ${tx}` : `text-[14px] ${tx}`}`}>
             {izq}
             {ayuda && <span className={`block text-[12px] font-normal ${suave}`}>{ayuda}</span>}
-            {(pedido || p?.cobroEntrega?.fotos?.length > 0 || borrar || corregir || ajustar) && (
+            {(pedido || p?.cobroEntrega?.fotos?.length > 0 || borrar || corregir || ajustar || medir) && (
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                 {pedido && (
                   <button onClick={() => setMensajeAbierto(abierto ? null : key)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400">
@@ -528,6 +557,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                 )}
                 {ajustar && (
                   <button onClick={() => setAjustando({ v: ajustar, monto: String(Math.round(ajustar.monto)), nota: ajustar.p.motomensajeria?.ajuste?.nota || '' })} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-emerald-500"><Pencil size={12}/> Ajustar plata del viaje</button>
+                )}
+                {medir && (
+                  <button onClick={() => medirViaje(medir)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500"><RotateCcw size={12}/> Volver a medir</button>
                 )}
                 {borrar && <button onClick={borrar} title="Borrar" className="text-rose-400"><Trash2 size={13}/></button>}
               </span>
@@ -736,7 +768,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
             {plegable('viajes', '🛵 Viajes que le pagás', `$1.000 por km (Google Maps), mínimo $3.000${c.totalGastos ? ' · más gastos' : ''}`,
               formatARS(c.totalEnvios), <>
-                {c.viajes.map(v => fila(v.p.id, lugar(v.p), formatARS(v.monto), { ayuda: `${Math.round(v.km * 10) / 10} km${v.estimado ? ' · estimado (no se pudo medir)' : ''} ${ajustado(v.p)} · cobró: ${comoPago(v.p)}${corregido(v.p)}`, pedido: v.p, corregir: puedeCerrar ? v.p : null, ajustar: puedeCerrar ? v : null }))}
+                {c.viajes.map(v => fila(v.p.id, lugar(v.p), formatARS(v.monto), { ayuda: `${Math.round(v.km * 10) / 10} km${v.estimado ? (errorMedir[v.p.id] ? ` · estimado, no se pudo medir (${errorMedir[v.p.id].slice(0, 90)})` : ' · estimado (midiendo de nuevo…)') : ''}${ajustado(v.p)} · cobró: ${comoPago(v.p)}${corregido(v.p)}`, pedido: v.p, corregir: puedeCerrar ? v.p : null, ajustar: puedeCerrar ? v : null, medir: puedeCerrar && v.estimado && errorMedir[v.p.id] ? v : null }))}
                 {c.movs.filter(esExtra).map(m => fila(m.id, tituloExtra(m), formatARS(m.monto), { ayuda: m.tipo === 'viaje' ? `viaje aparte${m.km ? ` · ${Math.round(m.km * 10) / 10} km` : ''}${m.automatico ? ' · lo anotó la moto al no poder entregar' : ' · anotado a mano'}` : 'gasto anotado a mano', borrar: puedeCerrar ? () => borrarMov(m) : null }))}
                 {puedeCerrar && (
                   <button onClick={() => setNuevoMov({ tipo: 'viaje', monto: '', nota: '' })} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-indigo-400"><Plus size={14}/> Agregar un viaje</button>
