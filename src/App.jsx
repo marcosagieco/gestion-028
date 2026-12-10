@@ -1511,11 +1511,20 @@ const PremiumMetricCard = ({ title, value, subtitle, change, sparkline, sparklin
 };
 
 // --- MODAL: de dónde viene cada gasto (Gastos Totales / Gastos Empresa en Inicio) ---
-// Nota: "Retiro" no forma parte de este desglose a propósito — un retiro es plata que ya era
-// ganancia y el dueño saca de la caja, no un gasto/costo del negocio, así que no cuenta como gasto.
+// Qué movimientos del flujo de caja cuentan como gasto en Inicio. Desde el 09/12/2026 cuentan los
+// Retiros y NO los Pagos (los pagos salen de la cuenta Ahorros, que es plata ya apartada). Lo anterior
+// a esa fecha queda con el criterio viejo (contaban los pagos, no los retiros) para no cambiar los
+// números de días y meses que ya pasaron.
+const CAMBIO_PAGO_RETIRO = new Date(2026, 11, 9);
+const cuentaEnInicio = (m) => {
+  if (!m?.date) return false;
+  const d = new Date(m.date);
+  if (isNaN(d.getTime())) return false;
+  return d >= CAMBIO_PAGO_RETIRO ? m.type === 'retiro' : m.type === 'pago';
+};
 const GASTO_BREAKDOWN_META = {
   gasto:  { label: 'Gastos',    desc: 'Cargados como Gasto en la sección Gastos', color: '#f43f5e', icon: Wallet },
-  pago:   { label: 'Pagos',     desc: 'Movimientos de tipo Pago en el flujo de caja', color: '#3b82f6', icon: CreditCard },
+  pago:   { label: 'Retiros y pagos', desc: 'Retiros desde el 09/12/2026; antes de esa fecha, los Pagos', color: '#3b82f6', icon: CreditCard },
   ads:    { label: 'Meta Ads',  desc: 'Inversión publicitaria del período', color: '#6366f1', icon: Target },
 };
 // Badge de "grupo" para un gasto/pago en el Historial de Ingresos — se puede tocar para asignarle
@@ -4690,9 +4699,9 @@ export default function App() {
           };
 
           const fSales = sales.filter(s => inRange(s.date) && !s.isFalla && !s.isRobo);
-          // "Pago" del flujo de caja también se cuenta como gasto de la empresa.
-          // "Retiro" NO cuenta como gasto: es plata que ya era ganancia y el dueño retira, no un costo del negocio.
-          const fPagos = cashFlow.filter(m => m.type === 'pago' && inRange(m.date));
+          // Movimientos del flujo de caja que cuentan como gasto: desde el 09/12/2026 los Retiros
+          // (los Pagos salen de Ahorros y ya no cuentan); antes de esa fecha, los Pagos. Ver cuentaEnInicio.
+          const fPagos = cashFlow.filter(m => cuentaEnInicio(m) && inRange(m.date));
           // Los gastos que carga solo el sync de Meta Ads (source: 'meta_ads_auto', ver más abajo)
           // quedan AFUERA de este total a propósito: el gasto de publicidad se muestra siempre por
           // su propio lado, con el dato que viene directo de la API de Meta (homeAdSpend en
@@ -5353,7 +5362,7 @@ export default function App() {
       if (idx >= 0) exps[idx] += e.amount || 0;
     });
     cashFlow.forEach(m => {
-      if (!m.date || (m.type !== 'pago' && m.type !== 'retiro')) return;
+      if (!cuentaEnInicio(m)) return;
       const d = new Date(m.date);
       if (isNaN(d.getTime())) return;
       const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -7804,10 +7813,11 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
     if (newCashMovement.type === 'transferencia') return handleAddTransfer();
     if (newCashMovement.type === 'stock') return handleAddStockMovement();
     if (!newCashMovement.description.trim() || !newCashMovement.amount || !newCashMovement.date) return showToast('Completá todos los campos', 'error');
-    if (!newCashMovement.account) return showToast('Elegí la cuenta', 'error');
+    if (newCashMovement.type !== 'pago' && !newCashMovement.account) return showToast('Elegí la cuenta', 'error');
     const [y, m, d] = newCashMovement.date.split('-');
     const amount = parseFloat(newCashMovement.amount);
-    const account = newCashMovement.account;
+    // Los pagos salen siempre de Ahorros.
+    const account = newCashMovement.type === 'pago' ? 'AHORROS' : newCashMovement.account;
     await addDoc(collection(db, 'cashFlow'), {
       type: newCashMovement.type,
       account,
@@ -8463,7 +8473,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
           gananciaEnvio:     <PremiumMetricCard key="gananciaEnvio" darkMode={darkMode} title="Ganancia Envío" value={formatMoney(cur.totalShippingProfit)} subtitle="Lo cobrado por envío menos lo que costó" change={pct(cur.totalShippingProfit, prev?.totalShippingProfit)} sparkline={sparklines?.shipProfit} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Diferencia entre lo que cobraste al cliente por envío y lo que te costó a vos el envío." />,
           gastosTotales:     <PremiumMetricCard key="gastosTotales" darkMode={darkMode} title="Gastos Totales" value={formatMoney(totalExpWithAds)} subtitle={homeAdSpend > 0 ? `Incluye ${formatMoney(homeAdSpend)} de Meta Ads` : 'Logística y operativos'} change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expensesWithAds} sparklineLabels={L} sparklineFormatter={fMoney} tooltip={homeAdSpend > 0 ? `Gastos anotados por vos (${formatMoney(cur.totalGlobalExpenses)}) + Meta Ads del período (${formatMoney(homeAdSpend)}). Cada uno se cuenta una sola vez.` : undefined}
             onClick={(e) => openGastosModal(e, { title: 'Gastos Totales', gasto: cur.expenseBreakdown.gasto, pago: cur.expenseBreakdown.pago, gastoEntries: cur.expenseBreakdown.gastoEntries, pagoEntries: cur.expenseBreakdown.pagoEntries, ...(homeAdSpend > 0 ? { ads: homeAdSpend } : {}) })} />,
-          gastosEmpresa:     <PremiumMetricCard key="gastosEmpresa" darkMode={darkMode} title="Gastos Empresa" value={formatMoney(cur.totalGlobalExpenses)} subtitle="Los gastos que anotaste" change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expenses} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gastos operativos, logística y fijos que cargaste vos, incluyendo pagos del flujo de caja. No incluye Meta Ads (se muestra aparte, en su propia tarjeta y adentro de Gastos Totales). Los retiros no cuentan como gasto."
+          gastosEmpresa:     <PremiumMetricCard key="gastosEmpresa" darkMode={darkMode} title="Gastos Empresa" value={formatMoney(cur.totalGlobalExpenses)} subtitle="Los gastos que anotaste" change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expenses} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gastos operativos, logística y fijos que cargaste vos, incluyendo los retiros del flujo de caja. No incluye Meta Ads (se muestra aparte, en su propia tarjeta y adentro de Gastos Totales). Los pagos no cuentan: salen de Ahorros (hasta el 08/12 era al revés)."
             onClick={(e) => openGastosModal(e, { title: 'Gastos Empresa', gasto: cur.expenseBreakdown.gasto, pago: cur.expenseBreakdown.pago, gastoEntries: cur.expenseBreakdown.gastoEntries, pagoEntries: cur.expenseBreakdown.pagoEntries })} />,
           gastoMetaAds:      <PremiumMetricCard key="gastoMetaAds" darkMode={darkMode} title="Gasto Meta Ads" value={homeAdSpend > 0 ? formatMoney(homeAdSpend) : '—'} subtitle="Publicidad en Facebook e Instagram" change={null} sparkline={sparklines?.adSpend} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gasto total en publicidad de Meta Ads durante el período seleccionado" />,
           inversion:         <PremiumMetricCard key="inversion" darkMode={darkMode} title="Inversión" value={formatMoney(cur.totalInvestment)} subtitle="Mercadería comprada en el período" change={null} sparkline={sparklines?.investment} sparklineLabels={L} sparklineFormatter={fMoney} />,
@@ -12314,7 +12324,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                                 { type: 'stock',   label: 'Compra Stock', icon: FolderOpen, active: 'bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30' },
                                 { type: 'transferencia', label: 'Transferencia', icon: ArrowLeftRight, active: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
                               ].map(({ type, label, icon: Icon, active }) => (
-                                <button key={type} onClick={() => setNewCashMovement(p => ({ ...p, type }))}
+                                <button key={type} onClick={() => setNewCashMovement(p => ({ ...p, type, ...(type === 'pago' ? { account: 'AHORROS' } : {}) }))}
                                   className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-bold transition-all ${newCashMovement.type === type ? active : darkMode ? 'border-white/[0.08] text-zinc-500 hover:text-zinc-300' : 'border-zinc-200 text-zinc-400 hover:text-zinc-700'}`}>
                                   <Icon size={15}/>{label}
                                 </button>
@@ -12328,8 +12338,11 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                               <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${darkMode ? 'bg-white/10 text-zinc-300' : 'bg-zinc-200 text-zinc-600'}`}>2</span>
                               {newCashMovement.type === 'transferencia' ? 'Cuenta origen' : 'Cuenta / Wallet'}
                             </p>
+                            {newCashMovement.type === 'pago' && (
+                              <p className={`text-xs mb-2 ${darkMode ? 'text-zinc-400' : 'text-zinc-500'}`}>Los pagos salen siempre de Ahorros.</p>
+                            )}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              {['LEMON', 'AHORROS', 'GALICIA', 'GALICIA_GIECO', 'MERCADO_PAGO', 'CUENTA_RECAUDADORA', 'EFECTIVO', 'USDT', 'USD'].map(acc => (
+                              {['LEMON', 'AHORROS', 'GALICIA', 'GALICIA_GIECO', 'MERCADO_PAGO', 'CUENTA_RECAUDADORA', 'EFECTIVO', 'USDT', 'USD'].filter(acc => newCashMovement.type !== 'pago' || acc === 'AHORROS').map(acc => (
                                 <button key={acc} onClick={() => setNewCashMovement(p => ({ ...p, account: acc, accountTo: p.accountTo === acc ? '' : p.accountTo }))}
                                   className={`px-3 py-2.5 rounded-xl border text-sm font-bold transition-all ${newCashMovement.account === acc ? (darkMode ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40' : 'bg-indigo-50 text-indigo-700 border-indigo-300') : darkMode ? 'border-white/[0.08] text-zinc-500 hover:text-zinc-300' : 'border-zinc-200 text-zinc-400 hover:text-zinc-700'}`}>
                                   {accountLabel(acc)}
