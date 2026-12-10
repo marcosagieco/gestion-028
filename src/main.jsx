@@ -12,7 +12,6 @@ const PedidosPage = lazy(() => import('./PedidosPage.jsx'))
 const RepartoDeposito = lazy(() => import('./RepartoDeposito.jsx'))
 const RepartoMoto = lazy(() => import('./RepartoMoto.jsx'))
 const OperativoPage = lazy(() => import('./OperativoPage.jsx'))
-const CotizarUberPage = lazy(() => import('./CotizarUberPage.jsx'))
 const LinkViejo = lazy(() => import('./reparto/LinkViejo.jsx'))
 const EscanerPage = lazy(() => import('./EscanerPage.jsx'))
 const CierreCajaPage = lazy(() => import('./CierreCajaPage.jsx'))
@@ -67,11 +66,6 @@ createRoot(document.getElementById('root')).render(
         <Route path="/operativo" element={
           <Suspense fallback={null}>
             <OperativoPage />
-          </Suspense>
-        } />
-        <Route path="/cotizar-uber" element={
-          <Suspense fallback={null}>
-            <CotizarUberPage />
           </Suspense>
         } />
         <Route path="/escaner" element={

@@ -8,11 +8,10 @@ const { textoDe, pesos } = require("./texto");
 const { LISTAS_DEL_PANEL, sinPrecios } = require("./catalogo");
 const { TRAMOS_DESCUENTO_EFECTIVO, MINIMO_MAYORISTA } = require("./precios");
 const { PRECIO_ENVIO_SEGURO, CORREO, puedeRetirar, tramosFlash } = require("./envios");
-const { horaBuenosAires, horarioUber, hhmmDe, corta, salidasMoto, opcionesMoto, pedidosMoto, pedidosEnCola, salidaUber, demora, avisoDeHorario } = require("./salidas");
+const { salidasMoto, opcionesMoto, pedidosMoto, pedidosEnCola, salidaUber, demora, demoraCorta, avisoDeHorario } = require("./salidas");
 const { pedidoEnCurso, ultimaCompra } = require("./seguimiento");
 const { carritoDelCliente } = require("./carritos");
 const { TOLERANCIA_COMPROBANTE } = require("./comprobantes");
-const { cotizacionEnCurso } = require("./uber");
 const { leerOperativo } = require("./campania");
 
 // Los datos de cobro de cada cuenta. Se le mandan al cliente con PLANTILLA:ALIAS, nunca los escribe el modelo.
@@ -26,9 +25,10 @@ const ALIASES = {
 
 const COMUNIDAD = "ℹ️ COMUNIDAD 028 IMPORT\n\nhttps://chat.whatsapp.com/JYgkBHg7P4DLwv1V2HCZUZ\n\n💭 ¿Para qué sirve?\nEnterate del stock nuevo, ofertas ÚNICAS, stock y precios mayoristas.";
 
-// Textos fijos del negocio. {HORARIO_FLASH} y {SALIDAS_MOTO} se completan con el día.
+// Textos fijos del negocio. {SALIDAS_MOTO} y {DEMORA_MOTO} se completan con el panel. Formas de envío: texto del
+// cliente del 10/12 (el horario del Flash queda fijo, Lucio).
 const PLANTILLAS_FIJAS = {
-  FORMAS_DE_ENTREGA: `🚚 FORMAS DE ENTREGA 🚚\n\n━━━━━━━━━━━━━\n\n⚡ FLASH — UBER ENVÍOS\n{HORARIO_FLASH}\n🕐 Podés coordinar un horario de envío, sujeto a disponibilidad\n🔥 Entrega en 30’ mins\n⚠️ Sin garantía\n💳 Pago previo - transferencia\n\n━━━━━━━━━━━━━\n\n🛵 MOTO MENSAJERÍA\n{SALIDAS_MOTO}\n🔒 Mayor seguridad en tu pedido\n⏱️ Demora aprox: 1:30 hs desde que sale la moto\n💸 Pagás al recibir (efectivo o transferencia), por transferencia antes o mitad y mitad\n💵 Abonando en efectivo tenés descuentos especiales según el monto de tu compra\n\n━━━━━━━━━━━━━\n\n📦 CORREO — 1 a 3 días\n🚚 Vía Cargo\n💳 Productos: pago previo por transferencia\n💸 Envío: se abona a Vía Cargo al recibir\n\n📍 A sucursal → ${pesos(CORREO.sucursal)}\n🏠 A domicilio → ${pesos(CORREO.domicilio)}\n\n━━━━━━━━━━━━━\n\n🌐 https://028import.com`,
+  FORMAS_DE_ENTREGA: `🚚 FORMAS DE ENVÍO 🚚\n\nElegí la tuya 👇\n\n──────────────\n\n⚡ FLASH — UBER ENVÍOS\nPara el que no quiere esperar 😎\n🔥 Llega en menos de 1 hora\n🕐 De 13:30 a 20 hs\n💳 Pago previo por transferencia\n✅ Envío seguro\n\n──────────────\n\n🛵 MOTOMENSAJERÍA\nLa más segura 🔒\n🕐 Salidas: {SALIDAS_MOTO}\n⏱️ Demora aprox: {DEMORA_MOTO}\n💸 Pagás al recibir: efectivo o transferencia\n💵 Pagando en efectivo tenés descuentos especiales\n✅ Envío seguro{ENVIO_GRATIS}\n\n──────────────\n\n📦 CORREO — VÍA CARGO\nPara todo el país, llega en 1 a 3 días 🇦🇷\n📍 A sucursal → ${pesos(CORREO.sucursal)}\n🏠 A domicilio → ${pesos(CORREO.domicilio)}\n💳 Productos: pago previo por transferencia\n💸 El envío lo abonás a Vía Cargo al recibir\n\n──────────────\n\n📲 Pasanos tu dirección (calle, altura y barrio) y qué opción preferís, y te cotizamos tu envío.\n\n🛒 Pedí desde la web\n🌐 https://028import.com\n\n💛🖤 028 IMPORT — IMPORTADOR DIRECTO 🚀`,
   ENVIO_SEGURO: `🛡️ ¿QUERÉS AGREGAR ENVÍO SEGURO A TU PEDIDO?\n\n💰 Valor: solo ${pesos(PRECIO_ENVIO_SEGURO)}\n\nProtegé tu compra ante cualquier imprevisto durante el envío. Por solo ${pesos(PRECIO_ENVIO_SEGURO)} adicionales, evitás correr el riesgo de perder el valor completo de tu pedido.\n\n━━━━━━━━━━━━━━━\n\n🔒 ¿QUÉ CUBRE EL ENVÍO SEGURO?\n\n✅ Robo durante el envío\n✅ Pérdida o extravío\n✅ Inconvenientes durante el traslado que impidan la entrega\n✅ Si transcurren los 7 minutos de espera desde la llegada del Uber y el pedido no pudo ser entregado, queda cubierto por reposición.\n\nAnte cualquiera de estas situaciones cubiertas, 028 IMPORT vuelve a enviarte tu pedido sin que tengas que pagarlo nuevamente.\n\n━━━━━━━━━━━━━━━\n\n⚠️ ¿Y SI NO LO AGREGO?\n\nEl pedido se despacha igualmente, pero viaja sin cobertura de reposición.\n\nUna vez despachado correctamente a la dirección proporcionada, si ocurre un robo, pérdida, extravío o no se concreta la recepción dentro del tiempo de espera, 028 Import no cubre el valor ni la reposición del pedido.`,
   DESCUENTO_EFECTIVO: (([alto, medio, base]) =>
     `pagando en efectivo tenés descuento: si es menos de ${pesos(medio.desde)} son ${pesos(base.off)} off, desde ${pesos(medio.desde)} son ${pesos(medio.off)} off, y desde ${pesos(alto.desde)} son ${pesos(alto.off)} off`)(TRAMOS_DESCUENTO_EFECTIVO),
@@ -49,7 +49,7 @@ function aliasDeRespaldo(activo) {
   return ALIASES[respaldo].replace(/^dale te paso los datos/, "dale, probá con esta otra cuenta");
 }
 
-function plantillasDelDia(op, salidaFlash) {
+function plantillasDelDia(op, demoraMoto) {
   const activo = ALIASES[op.aliasActivo] ? op.aliasActivo : "alias1";
   const plantillas = { ...PLANTILLAS_FIJAS, ALIAS: ALIASES[activo], ALIAS_RESPALDO: aliasDeRespaldo(activo) };
   for (const [nombre, campo] of Object.entries(LISTAS_DEL_PANEL)) plantillas[nombre] = textoDe(op[campo]);
@@ -57,31 +57,24 @@ function plantillasDelDia(op, salidaFlash) {
   plantillas.STOCK_THC = sinPrecios(plantillas.STOCK_THC);
   plantillas.STOCK_PERFUMES = sinPrecios(plantillas.PERFUMES);
   plantillas.STOCK_APPLE_ACCESORIOS = sinPrecios(plantillas.APPLE_ACCESORIOS);
+  // Las salidas de moto del panel (la de las 20:00 solo si está prendida): «15:30, 18:30 y 20:00 hs».
   const salidas = salidasMoto(op).map((t) => t.hora);
-  const textoSalidas = (salidas.length === 3 ? "Tres salidas: " : "Dos salidas: ") + salidas.slice(0, -1).join(", ") + " y " + salidas.at(-1);
-  const ahora = horaBuenosAires(new Date());
-  const h = horarioUber(ahora.dia, ahora.fecha, op.horariosUberPorFecha || {});
-  const tramos = tramosFlash(op);
-  const horarioFlash = (salidaFlash?.fecha === ahora.fecha && h ? `⏳ ${hhmmDe(h.inicio)} hs a ${hhmmDe(h.fin)} hs`
-    : salidaFlash ? `⏳ Próxima salida: ${corta(salidaFlash.fecha)} a las ${salidaFlash.hora}. A confirmar con el pedido.`
-      : "⏳ Consultá la próxima salida disponible antes de pagar.")
-    // Con la tarifa fija, el precio según la distancia (hasta el último tramo).
-    + (tramos ? `\n💲 Precio según la distancia, desde ${pesos(tramos[0].monto)} (hasta ${tramos.slice(-1)[0].hasta} km)` : "");
+  const textoSalidas = salidas.slice(0, -1).join(", ") + " y " + salidas.at(-1) + " hs";
   // Con el envío gratis prendido en el panel, la moto lo dice (solo CABA).
   const gratis = op.envioGratisActivo ? `\n🎁 Envío gratis en CABA con compras desde ${pesos(op.envioGratisActivo.desde)}` : "";
   plantillas.FORMAS_DE_ENTREGA = plantillas.FORMAS_DE_ENTREGA
-    .replace("{HORARIO_FLASH}", horarioFlash)
-    .replace("{SALIDAS_MOTO}", `⏳ ${textoSalidas}. Fecha y disponibilidad a confirmar.${gratis}`);
+    .replace("{SALIDAS_MOTO}", textoSalidas)
+    .replace("{DEMORA_MOTO}", demoraMoto)
+    .replace("{ENVIO_GRATIS}", gratis);
   return plantillas;
 }
 
 const agentEstadoOperativo = conClave(async (req, res) => {
   const op = await leerOperativo();
-  const [enCola, motos, pedidoActual, cotizacionUber, carritoWeb, compraAnterior] = await Promise.all([
+  const [enCola, motos, pedidoActual, carritoWeb, compraAnterior] = await Promise.all([
     pedidosEnCola(),
     pedidosMoto(),
     pedidoEnCurso(req.query.telefono),
-    cotizacionEnCurso(req.query.telefono),
     // Si falla la lectura del carrito, el estado del día sale igual: el carrito es un dato extra.
     carritoDelCliente(req.query.telefono).catch((e) => { console.error("[carritos]", e.message); return null; }),
     // La última compra entregada (seguimiento.ultimaCompra): un dato extra, si falla el estado sale igual.
@@ -103,7 +96,6 @@ const agentEstadoOperativo = conClave(async (req, res) => {
     demora: demora(op, enCola),
     mayorista: { minimoUnidades: MINIMO_MAYORISTA, agrupacion: op.mayoristaAgrupacion || "por_modelo", dolarEnPesos: Number(op.dolarMayorista) > 0 ? Number(op.dolarMayorista) : null, derivarSoloNegociacion: true },
     pedidoActual,
-    cotizacionUber,
     // El carrito de la web por el que se le escribió (carritos.js): { items, total, totalTexto, avisadoEn } o null.
     carritoWeb,
     // La última compra entregada de este teléfono (seguimiento.ultimaCompra): productos, entrega, dirección, pago. O null.
@@ -116,7 +108,7 @@ const agentEstadoOperativo = conClave(async (req, res) => {
     puedeRetirar: puedeRetirar(op, req.query.telefono),
     // Tarifa fija del Flash (panel): el precio sale al instante por la distancia, hasta hastaKm. null: lo cotiza el depósito.
     tarifaFlash: tramosFlash(op) ? { hastaKm: tramosFlash(op).slice(-1)[0].hasta } : null,
-    plantillas: plantillasDelDia(op, proximoUber),
+    plantillas: plantillasDelDia(op, demoraCorta(op, enCola)),
   });
 });
 

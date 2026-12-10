@@ -337,10 +337,12 @@ function fichaDelProducto(nombre, lista) {
     return { tipoDispositivo: "descartable todo en uno", bateriaIntegrada: true, capsulaIntercambiable: false, requierePenExterno: false,
       compatibilidadPen: "No se conecta a un pen ni a una batería externa. No es una cápsula intercambiable; no corresponde revisar una rosca 510 para conectarlo." };
   }
-  if (/\bcapsulas?\b/.test(n) && /\b(?:cookies|muha|028)\b/.test(n)) {
+  // Todas las cápsulas son rosca 510 (Jeeter también): antes solo se reconocían Cookies, Muha y 028, y con una
+  // Jeeter el bot decía «no puedo confirmar» y pedía fotos del pen (caso Elías, 10/12). Los combos traen su batería.
+  if (/\bcapsulas?\b/.test(n) && !/\b(?:combo|bateria)\b/.test(n)) {
     return { tipoDispositivo: "cápsula intercambiable", bateriaIntegrada: false, capsulaIntercambiable: true, requierePenExterno: true,
-      // Regla del negocio (Lucio, 5/11): la rosca es la 510 estándar, la que usan casi todos los pens.
-      compatibilidadPen: "Rosca 510, la estándar: anda con cualquier pen o batería a rosca 510, que es la que usan casi todos. Si el cliente muestra o describe un pen a rosca, decile que sí es compatible." };
+      // Regla del negocio (Lucio, 5/11 y 10/12): la rosca 510 es universal. No se piden fotos del pen ni de la rosca.
+      compatibilidadPen: "Rosca 510, que es universal: es compatible con cualquier pen o batería a rosca 510. Nunca pidas fotos del pen ni de la rosca. Si el cliente duda, decile: «La rosca 510 es universal y es compatible con nuestras cápsulas. Para sacarte la duda, buscá el modelo de tu batería en Google y fijate si dice rosca 510»." };
   }
   return null;
 }
@@ -369,13 +371,17 @@ function modelosSinPrecio(op, propios) {
 // Palabras que no distinguen un producto ("¿qué vapes tenés?"): no cuentan para buscar.
 const PALABRAS_GENERICAS = new Set(["vape", "vapes", "vaper", "vapers", "pod", "pods", "descartable", "descartables", "thc", "nicotina",
   "perfume", "perfumes", "accesorio", "accesorios", "stock", "precio", "precios", "lista", "catalogo", "hay", "tenes", "tienen", "tenian",
-  "que", "sabor", "sabores", "producto", "productos", "quiero", "busco", "uno", "una"]);
+  "que", "sabor", "sabores", "producto", "productos", "quiero", "busco", "uno", "una", "vapo", "vapos"]);
+
+// Cómo le dicen los clientes a las cápsulas THC (Lucio, 10/12): «cart», «cap», «cap de wax» son «cápsula».
+// «Wax» solo acompaña («cap de wax»): no es un producto aparte.
+const SINONIMOS = { cart: "capsula", carts: "capsulas", cartucho: "capsula", cartuchos: "capsulas", cap: "capsula", caps: "capsulas", wax: null };
 
 // Lo que hay de lo que pidió el cliente: los modelos que coinciden, con sus sabores en stock. El agente
 // no recibe el catálogo entero en cada turno (se paga en cada respuesta) y se busca con el mismo
 // buscador que después cobra.
 function buscarEnCatalogo(op, consulta, { conPrecios = true } = {}) {
-  const q = palabras(consulta).filter((w) => !PALABRAS_GENERICAS.has(w));
+  const q = palabras(consulta).map((w) => (w in SINONIMOS ? SINONIMOS[w] : w)).filter((w) => w && !PALABRAS_GENERICAS.has(w));
   const ofertas = parsearProductos(op.ofertasTexto);
   const precios = (p) => Object.entries(p.precios).map(([n, m]) => `${n}x ${pesos(m)}`).join(", ");
   const respuesta = { ok: true, consulta: String(consulta || ""), resultados: [] };
@@ -463,5 +469,5 @@ function sinPrecios(texto) {
 
 module.exports = {
   LISTAS_DEL_PANEL, STOCK_DE, esNombre, parsearProductos, productosEnPesos, nombresDeLaLista, buscarProducto, productoDeLinea, faltaStock, parsearStock,
-  MINIMO_MAYORISTA, parsearMayorista, precioMayorista, productoMayorista, buscarEnCatalogo, sinPrecios,
+  MINIMO_MAYORISTA, parsearMayorista, precioMayorista, productoMayorista, buscarEnCatalogo, sinPrecios, fichaDelProducto,
 };

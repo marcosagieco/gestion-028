@@ -163,13 +163,25 @@ function uberALaHora(op, texto, primera) {
 // ── Para el cliente ──────────────────────────────────────────────────────────
 
 // Si el panel marcó "solo mañana", eso manda; si no, la cola de pedidos pendientes ajusta el texto.
-function demora(op, enCola) {
-  if (op.situacion === "solo_manana") return DEMORAS.solo_manana;
-  if (enCola > 10) return DEMORAS.demora_fuerte;
-  if (enCola >= 8) return DEMORAS.demora_media;
-  if (enCola >= 5) return DEMORAS.demora;
-  return DEMORAS[op.situacion] || DEMORAS.sin_demora;
+function nivelDeDemora(op, enCola) {
+  if (op.situacion === "solo_manana") return "solo_manana";
+  if (enCola > 10) return "demora_fuerte";
+  if (enCola >= 8) return "demora_media";
+  if (enCola >= 5) return "demora";
+  return DEMORAS[op.situacion] ? op.situacion : "sin_demora";
 }
+const demora = (op, enCola) => DEMORAS[nivelDeDemora(op, enCola)];
+
+// La misma demora, corta, para la plantilla de formas de envío («⏱️ Demora aprox: …»).
+const DEMORAS_CORTAS = {
+  sin_demora: "1:30 hs desde que sale la moto",
+  normal: "1:30 hs desde que sale la moto",
+  demora: "2 hs desde que sale la moto",
+  demora_media: "2:30 hs desde que sale la moto",
+  demora_fuerte: "más de 3 hs desde que sale la moto",
+  solo_manana: "por hoy ya no salen más motos, sale mañana",
+};
+const demoraCorta = (op, enCola) => DEMORAS_CORTAS[nivelDeDemora(op, enCola)];
 
 // Si hoy ya no hay salidas, o falta menos de una hora para el cierre, el aviso para el cliente.
 function avisoDeHorario(op, proximaMoto, proximoUber, ahora = new Date()) {
@@ -192,5 +204,5 @@ function avisoDeHorario(op, proximaMoto, proximoUber, ahora = new Date()) {
 
 module.exports = {
   fechaBA, corta, horaBuenosAires, horarioUber, hhmmDe, salidasMoto, opcionesMoto, elegirSalida, pedidosMoto,
-  pedidosEnCola, salidaUber, uberALaHora, demora, avisoDeHorario, diasSinDespacho,
+  pedidosEnCola, salidaUber, uberALaHora, demora, demoraCorta, avisoDeHorario, diasSinDespacho,
 };

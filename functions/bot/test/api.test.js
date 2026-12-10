@@ -133,81 +133,28 @@ async function main() {
   }
 
   // ── uber ──
+  // Desde el 10/12 el Flash se cobra solo con la tarifa fija del panel: ya no hay cotización a mano del depósito.
   {
     const r = await resumen({ tipoEnvio: "uber" });
-    ok("uber: sin cotización del depósito no hay resumen", r.status === 400 && /pedir_cotizacion_flash/.test(r.body.error), r.body);
-    await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "77", telefonoCliente: "+54 9 11 5869-6086" } });
-    const [idCot] = Object.keys(store).filter((k) => k.startsWith("cotizaciones_uber/"));
-    ok("uber: la cotización guarda el teléfono normalizado", store[idCot].telefonoCliente === "5491158696086", store[idCot]);
-    const rPend = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "77b", telefonoCliente: "+54 9 11 5869-6086" } });
-    ok("uber: si ya hay cotización pendiente no crea otra", rPend.body.yaPendiente && Object.keys(store).filter((k) => k.startsWith("cotizaciones_uber/")).length === 1, rPend.body);
-    store[idCot] = { ...store[idCot], estado: "cotizado", montoUber: 8500, resueltoEn: new Date(Date.now() - 4 * 3600e3).toISOString() };
-    const r2 = await resumen({ tipoEnvio: "uber" });
-    ok("uber: un precio de hace 4 horas bloquea el resumen y exige recotizar", r2.status === 409 && r2.body.cotizacionVencida && r2.body.necesitaRecotizacion, r2.body);
-    store[idCot].resueltoEn = new Date().toISOString();
-    const rVig = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "77c", telefonoCliente: "+54 9 11 5869-6086" } });
-    ok("uber: si ya hay cotización reciente devuelve el monto y no recotiza", rVig.body.yaCotizado && rVig.body.montoUber === 8500 && /vigente/.test(rVig.body.mensaje), rVig.body);
-    const rOld = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "88", telefonoCliente: "+54 9 11 2222-3333", direccion: "Cabildo 2000, Belgrano" } });
-    store[`cotizaciones_uber/${rOld.body.id}`].createdAt = new Date(Date.now() - 31 * 60 * 1000).toISOString();
-    const rOld2 = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "88b", telefonoCliente: "+54 9 11 2222-3333", direccion: "Cabildo 2000, Belgrano" } });
-    ok("uber: después de 30 min no crea otra cotización para la misma compra", rOld2.body.ok && rOld2.body.yaPendiente && rOld2.body.id === rOld.body.id, rOld2.body);
-    const rDir = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "99", telefonoCliente: "+54 9 11 3333-4444", direccion: "Cabildo 2000, Belgrano" } });
-    const rDir2 = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "99b", telefonoCliente: "+54 9 11 3333-4444", direccion: "Lacroze 2542, Colegiales" } });
-    ok("uber: si cambia la dirección permite una nueva cotización aunque sea reciente", rDir2.body.ok && !rDir2.body.yaPendiente && rDir2.body.id !== rDir.body.id, rDir2.body);
-    // La misma dirección escrita distinto (casos reales del 6/10) no pide otra cotización.
-    for (const [n, a, b] of [
-      ["10", "Av. del Libertador 5930, Belgrano, CABA, esquina Juramento", "Av. del Libertador 5930, entre Juramento y Echeverría, Belgrano, CABA. Coordenadas: -34.557,-58.447"],
-      ["11", "Defensa 649, entre Chile y México, San Telmo", "Defensa 649, San Telmo"],
-      ["12", "YPF de Av. Balbín y Av. General Paz, ubicación: https://maps.google.com/?q=-34.55,-58.49", "YPF de Av. Balbín y General Paz"],
-      ["13", "Av. 9 de Julio 1200, CABA", "Avenida 9 de Julio 1200"],
-    ]) {
-      await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: n, telefonoCliente: `+54 9 11 4444-00${n}`, direccion: a } });
-      const rMisma = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: n + "b", telefonoCliente: `+54 9 11 4444-00${n}`, direccion: b } });
-      ok(`uber: "${b.slice(0, 30)}…" es la misma dirección`, rMisma.body.yaPendiente, rMisma.body);
-    }
-    const rOtra = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "14b", telefonoCliente: "+54 9 11 4444-0013", direccion: "Avenida 9 de Julio 1500" } });
-    ok("uber: otra altura de la misma calle es otra dirección", rOtra.body.ok && !rOtra.body.yaPendiente, rOtra.body);
-    // Una sola cotización por compra: sin respuesta en 45 minutos se le vuelve a avisar al depósito de la
-    // misma; «No llegamos» vale para ese día; fuera de horario se pide igual y el bot dice cuándo se cotiza.
-    {
-      const flash = (tel, extra = {}) => llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "1028", telefonoCliente: tel, direccion: "Avenida del Límite 2005, Ibarlucea", ...extra } });
-      const deEse = (tel) => Object.keys(store).filter((k) => k.startsWith("cotizaciones_uber/") && store[k].telefonoCliente === tel);
-      await conHora("2026-11-03T15:00:00", async () => {
-        const nueva = await flash("5493415836038");
-        ok("flash: una cotización nueva se le avisa al equipo", nueva.body.creada && nueva.body.avisarAlEquipo && !nueva.body.mensaje, nueva.body);
-        store[`cotizaciones_uber/${nueva.body.id}`].createdAt = new Date(Date.now() - 50 * 60000).toISOString();
-        const sinRespuesta = await flash("5493415836038");
-        ok("flash: sin respuesta en 45 min se reavisa la misma, no se crea otra", sinRespuesta.body.yaPendiente && sinRespuesta.body.avisarAlEquipo && sinRespuesta.body.id === nueva.body.id && deEse("5493415836038").length === 1, sinRespuesta.body);
-        const enseguida = await flash("5493415836038");
-        ok("flash: recién reavisada no se vuelve a avisar", enseguida.body.yaPendiente && !enseguida.body.avisarAlEquipo, enseguida.body);
-        Object.assign(store[`cotizaciones_uber/${nueva.body.id}`], { estado: "procesado", sinCoberturaUber: true, resueltoEn: new Date().toISOString(), procesadoEn: new Date().toISOString() });
-        const mismoDia = await flash("5493415836038");
-        ok("flash: «No llegamos» bloquea el resto del día", mismoDia.body.sinCobertura && /otro día/.test(mismoDia.body.mensaje), mismoDia.body);
-      });
-      await conHora("2026-11-04T14:00:00", async () => {
-        const otroDia = await flash("5493415836038");
-        ok("flash: al día siguiente se puede volver a pedir", otroDia.body.creada && otroDia.body.avisarAlEquipo, otroDia.body);
-      });
-      await conHora("2026-11-04T21:00:00", async () => {
-        const noche = await flash("5491100001111");
-        // Lucio (6/11): el Flash se cotiza a cualquier hora; fuera de horario solo espera la salida.
-        ok("flash: fuera de horario se cotiza igual y dice cuándo sale", noche.body.creada && noche.body.avisarAlEquipo && /ya quedó pedida/.test(noche.body.mensaje)
-          && /sale mañana a las 13:30/.test(noche.body.mensaje) && !/no se cotiza|desde las/.test(noche.body.mensaje), noche.body);
-      });
-      for (const k of Object.keys(store)) if (k.startsWith("cotizaciones_uber/") && ["5493415836038", "5491100001111"].includes(store[k].telefonoCliente)) delete store[k];
-    }
+    ok("uber: sin tarifa fija en el panel no hay resumen de Flash", r.status === 400 && /tarifa cargada/.test(r.body.error), r.body);
+    const sinTarifa = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "77", telefonoCliente: "+54 9 11 5869-6086", direccion: "Cabildo 2000, Belgrano" } });
+    ok("uber: sin tarifa fija no cotiza ni le pide nada al depósito", sinTarifa.body.ok === false && sinTarifa.body.sinTarifa && !Object.keys(store).some((k) => k.startsWith("cotizaciones_uber/")), sinTarifa.body);
+    const opUber = store["settings/operativo"];
+    opUber.tarifaFlash = { activa: true, tramosTexto: "Hasta 100 km: $8.500" };
+    const conTarifa = await llamar(api.agentCrearCotizacionUber, { method: "POST", body: { idConversacion: "77", telefonoCliente: "+54 9 11 5869-6086", direccion: "Cabildo 2000, Belgrano" } });
+    ok("uber: con tarifa fija da el precio al instante", conTarifa.body.ok && conTarifa.body.montoUber === 8500 && /\$8\.500/.test(conTarifa.body.mensaje), conTarifa.body);
     const r3 = await resumen({ tipoEnvio: "uber", envioSeguro: true });
-    ok("uber: usa el monto que cargó el depósito + envío seguro", r3.body.total === 26000 + 8500 + 1990, r3.body);
+    ok("uber: usa la tarifa fija + envío seguro", r3.body.total === 26000 + 8500 + 1990, r3.body);
     const r4 = await resumen({ tipoEnvio: "uber", medioPago: "efectivo" });
     ok("uber: nunca en efectivo", r4.status === 400, r4.body);
     const r5 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: "19:00" }));
     ok("uber: permite programar una salida futura dentro del horario", r5.body.ok && /19:00 \(horario pedido por el cliente\)/.test(r5.body.mensaje), r5.body);
     const r6 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: "13:00" }));
     ok("uber: rechaza una hora programada fuera del horario", r6.status === 400 && /13:30 y 20:00/.test(r6.body.error), r6.body);
-    const r7 = await conHora("2026-09-22T20:00:00", async () => { const viejo = store[idCot].resueltoEn; store[idCot].resueltoEn = new Date().toISOString(); const r = await resumen({ tipoEnvio: "uber", horaSolicitada: "20:00" }); store[idCot].resueltoEn = viejo; return r; });
+    const r7 = await conHora("2026-09-22T20:00:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: "20:00" }));
     ok("uber: a las 20:00 la hora pedida queda para la próxima salida (mañana) y el resumen lo avisa", r7.body.ok && /mañana, 23\/09, a las 20:00/.test(r7.body.mensaje), r7.body);
     // Anthony (4/11, 23:05): pidió las 13:30 de mañana, la próxima salida. Antes: «hoy ya no se puede» y no había resumen.
-    const r7b = await conHora("2026-09-22T23:05:00", async () => { const viejo = store[idCot].resueltoEn; store[idCot].resueltoEn = new Date().toISOString(); const r = await resumen({ tipoEnvio: "uber", horaSolicitada: "13:30" }); store[idCot].resueltoEn = viejo; return r; });
+    const r7b = await conHora("2026-09-22T23:05:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: "13:30" }));
     ok("uber: de noche, pedir la primera salida de mañana arma el resumen", r7b.body.ok && /mañana, 23\/09, a las 13:30/.test(r7b.body.mensaje), r7b.body);
     const r7c = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: "13:30" }));
     ok("uber: una hora que ya pasó hoy no se programa", r7c.status === 400 && /primera salida disponible es hoy/.test(r7c.body.error), r7c.body);
@@ -223,6 +170,7 @@ async function main() {
     const r9 = await conHora("2026-09-22T14:00:00", () => pedido({ tipoEnvio: "uber", horaSolicitada: "19:00", comprobante: { numero: "19000001" } }));
     const p9 = store[`pedidos/${r9.body.pedidoId}`];
     ok("uber: el pedido guarda la hora solicitada y la modalidad", r9.body.ok && p9?.tipoEnvio === "uber" && p9?.horaSolicitada === "19:00", p9);
+    delete opUber.tarifaFlash;
   }
   {
     const r = await resumen({ envioSeguro: true });
@@ -306,9 +254,25 @@ async function main() {
     store[`pedidos/${r1.body.pedidoId}`].estado = "armado";
     store[`pedidos/${r1.body.pedidoId}`].fechaSalida = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     // El reparto que le toca depende de la hora (15:30 o 18:30): se pone en la calle ese.
-    store[`recorridos/${p.repartidor === "moto2" ? "activo_moto2" : "activo"}`] = { estado: "en_calle", salidaEn: new Date().toISOString() };
+    const docMoto = p.tandaSalida === "tercera" && p.repartidor === "moto2" && !p.turnoManual ? "activo_moto3" : p.repartidor === "moto2" ? "activo_moto2" : p.repartidor === "moto3" ? "activo_moto3" : "activo";
+    store[`recorridos/${docMoto}`] = { estado: "en_calle", salidaEn: new Date().toISOString() };
     const estadoEnCalle = await llamar(api.agentEstadoOperativo, { query: { telefono: "5491158696086" } });
     ok("estado: moto solo puede decir en camino si el reparto salió", estadoEnCalle.body.pedidoActual?.puedeAfirmarEnCamino === true && /reparto ya está en la calle/.test(estadoEnCalle.body.pedidoActual.descripcion), estadoEnCalle.body.pedidoActual);
+    ok("estado: sin orden de recorrido no inventa cuántas faltan", estadoEnCalle.body.pedidoActual.recorrido === null, estadoEnCalle.body.pedidoActual.recorrido);
+
+    // Lucio (10/12): con la moto en la calle, cuántas entregas faltan antes de la suya, en el orden del recorrido.
+    const otra = (id, orden, extra = {}) => { store[`pedidos/${id}`] = { estado: "armado", tipoEnvio: "moto", direccion: { texto: "x" }, repartidor: p.repartidor, tandaSalida: p.tandaSalida, ordenRecorrido: orden, ...extra }; };
+    otra("ruta-a", 1); otra("ruta-b", 2); otra("ruta-c", 4);
+    otra("ruta-otra-moto", 0, { repartidor: p.repartidor === "moto1" ? "moto2" : "moto1", tandaSalida: p.repartidor === "moto1" ? "segunda" : "primera", turnoManual: true });
+    otra("ruta-manana", 0, { programadoPara: "2999-01-01" });
+    otra("ruta-entregada", 0, { estado: "entregado" });
+    store[`pedidos/${r1.body.pedidoId}`].ordenRecorrido = 3;
+    const enRuta = (await llamar(api.agentEstadoOperativo, { query: { telefono: "5491158696086" } })).body.pedidoActual.recorrido;
+    ok("estado: faltan 2 entregas antes de la suya (sin contar otra moto, programados ni entregados)", enRuta?.entregasAntes === 2 && enRuta.entregasPendientes === 4 && /faltan 2 entregas/.test(enRuta.texto), enRuta);
+    store[`pedidos/${r1.body.pedidoId}`].ordenRecorrido = 0;
+    const primera = (await llamar(api.agentEstadoOperativo, { query: { telefono: "5491158696086" } })).body.pedidoActual.recorrido;
+    ok("estado: si es la primera del recorrido, es la próxima entrega", primera?.esLaSiguiente === true && /próxima entrega/.test(primera.texto), primera);
+    delete store[`recorridos/${docMoto}`];
 
     delete store["recorridos/activo"];
     for (const k of Object.keys(store)) if (k.startsWith("pedidos/")) delete store[k];
@@ -435,6 +399,7 @@ async function main() {
     ok("estado: manda el alias activo, nunca otro", r.body.plantillas.ALIAS.includes("tamelake358sa.eluter") && r.body.plantillas.ALIAS.includes("CVU: 0000510400000000001348") && !/028import\.gal?2?/.test(r.body.plantillas.ALIAS), r.body.plantillas.ALIAS);
     ok("estado: manda las listas del panel", r.body.plantillas.PRECIOS_VAPES === LISTAS.preciosVapesTexto.trim(), null);
     ok("estado: demora del día y tandas independientes", /2 hs/.test(r.body.demora) && r.body.plantillas.FORMAS_DE_ENTREGA.includes("15:30"), r.body);
+    ok("estado: la plantilla de envíos lee la demora del panel (10/12)", /Demora aprox: 2 hs desde que sale la moto/.test(r.body.plantillas.FORMAS_DE_ENTREGA) && !/\{[A-Z_]+\}/.test(r.body.plantillas.FORMAS_DE_ENTREGA), r.body.plantillas.FORMAS_DE_ENTREGA);
     ok("estado: manda comunidad y regla de Tame Lake", /COMUNIDAD 028 IMPORT/.test(r.body.plantillas.COMUNIDAD) && /30718603702/.test(r.body.plantillas.COMPROBANTES_VALIDOS), r.body.plantillas);
     const aliasGuardado = store["settings/operativo"].aliasActivo;
     for (const [alias, titular, cbu] of [
@@ -545,103 +510,6 @@ async function main() {
     ok("salida: el pedido guarda fecha y hora de primera tanda", /🕐 Sale hoy, 22\/09, a las 15:30/.test(r.body.mensaje) && store[`pedidos/${r.body.pedidoId}`].fechaSalida === "2026-09-22", r.body);
   }
 
-  // Cotizaciones con vencimiento: reloj, historial, renovación y concurrencia.
-  {
-    const guardado = structuredClone(store);
-    try {
-      for (const k of Object.keys(store)) delete store[k];
-      store["settings/operativo"] = { ...LISTAS, aliasActivo: "alias3" };
-      const tel = "5491176441787", destino = "Paraguay 4194, Palermo";
-      const args = { idConversacion: "212", telefonoCliente: tel, direccion: destino };
-      const solicitar = (extra) => llamar(api.agentCrearCotizacionUber, { method: "POST", body: { ...args, ...extra } });
-      store["cotizaciones_uber/actual"] = { ...args, telefonoCliente: tel, estado: "procesado", montoUber: 6500, createdAt: "2026-10-23T15:50:00Z", resueltoEn: "2026-10-23T16:00:00Z", procesadoEn: "2026-10-23T16:00:02Z" };
-      store["cotizaciones_uber/ajeno"] = { ...store["cotizaciones_uber/actual"], telefonoCliente: "5491132961912", montoUber: 20000 };
-      await conHora("2026-10-23T13:44:59", async () => {
-        const e = await llamar(api.agentEstadoOperativo, { query: { telefono: tel } });
-        ok("45min: antes de vencer muestra 6500 y fecha de vencimiento", e.body.cotizacionUber.estado === "cotizado" && e.body.cotizacionUber.montoUber === 6500 && e.body.cotizacionUber.venceEn === "2026-10-23T16:45:00.000Z", e.body.cotizacionUber);
-        const precio = await solicitar({});
-        ok("45min: no duplica ni mezcla teléfonos con conversación migrada", precio.body.creada === false && precio.body.yaCotizado && precio.body.montoUber === 6500, precio.body);
-        const total = await resumen({ telefono: tel, tipoEnvio: "uber", direccion: { texto: destino } });
-        ok("45min: resumen usa precio vigente", total.body.ok && total.body.total === 32500, total.body);
-      });
-      await conHora("2026-10-23T13:45:01", async () => {
-        const e = await llamar(api.agentEstadoOperativo, { query: { telefono: tel } });
-        ok("45min: vencimiento no reinicia al marcar procesado", e.body.cotizacionUber.estado === "vencido" && !e.body.cotizacionUber.montoUber && e.body.cotizacionUber.necesitaRecotizacion, e.body.cotizacionUber);
-        const total = await resumen({ telefono: tel, tipoEnvio: "uber", direccion: { texto: destino } });
-        ok("45min: precio vencido bloquea resumen y pide nueva cotización", total.status === 409 && total.body.cotizacionVencida && total.body.necesitaRecotizacion, total.body);
-        // Si ya transfirió, el precio que se le pasó vale: se carga con ese, sin recotizar.
-        const antesDelPago = structuredClone(store);
-        const pago = await pedido({ telefono: tel, tipoEnvio: "uber", direccion: { texto: destino }, comprobante: { numero: "pago-vencido", monto: 32500 } });
-        const cargado = store[`pedidos/${pago.body.pedidoId}`];
-        ok("45min: si ya transfirió carga con el precio que se le pasó", pago.body.ok && cargado?.valorEnvio === 6500 && cargado.total === 32500, pago.body);
-        for (const k of Object.keys(store)) delete store[k];
-        Object.assign(store, antesDelPago);
-        store["cotizaciones_uber/recotizando"] = { ...args, estado: "pendiente", montoUber: null, createdAt: "2026-10-23T16:46:00Z" };
-        const conPendiente = await pedido({ telefono: tel, tipoEnvio: "uber", direccion: { texto: destino }, comprobante: { numero: "pago-vencido-2", monto: 32500 } });
-        ok("45min: ya transfirió y hay recotización pendiente: carga con el precio que se le pasó", conPendiente.body.ok && store[`pedidos/${conPendiente.body.pedidoId}`]?.valorEnvio === 6500, conPendiente.body);
-        for (const k of Object.keys(store)) delete store[k];
-        Object.assign(store, antesDelPago);
-        const seis = await Promise.all(Array.from({ length: 6 }, () => solicitar({})));
-        ok("45min: seis renovaciones simultáneas crean una sola", seis.filter(x => x.body.creada).length === 1 && new Set(seis.map(x => x.body.id)).size === 1, seis.map(x => x.body));
-        const nueva = seis.find(x => x.body.creada).body;
-        ok("45min: nueva solicitud incluye el aviso exacto de vencimiento", nueva.recotizacionPorVencimiento && nueva.mensaje === "como pasaron más de 45 minutos, te tengo que cotizar el Uber de vuelta", nueva);
-        const e2 = await llamar(api.agentEstadoOperativo, { query: { telefono: tel } });
-        ok("45min: renovación pendiente reemplaza el precio anterior", e2.body.cotizacionUber.estado === "pendiente" && !e2.body.cotizacionUber.montoUber, e2.body.cotizacionUber);
-        const repetida = await solicitar({});
-        ok("45min: mensaje repetido no abre otra ni repite el aviso", repetida.body.yaPendiente && repetida.body.creada === false && !repetida.body.recotizacionPorVencimiento, repetida.body);
-        store["cotizaciones_uber/" + nueva.id] = { ...store["cotizaciones_uber/" + nueva.id], estado: "procesado", montoUber: 7200, resueltoEn: "2026-10-23T16:46:00Z" };
-        await conHora("2026-10-23T13:47:00", async () => {
-          const n = await solicitar({});
-          ok("45min: renovación resuelta usa el precio nuevo, no uno histórico", n.body.yaCotizado && n.body.montoUber === 7200, n.body);
-          const t = await resumen({ telefono: tel, tipoEnvio: "uber", direccion: { texto: destino } });
-          ok("45min: el total usa los 7200 de la renovación", t.body.ok && t.body.total === 33200, t.body);
-          const ref = await solicitar({ direccion: destino + ", piso 3, para las 18:00 con seguro" });
-          ok("45min: piso, seguro y horario no duplican una cotización vigente", ref.body.yaCotizado && ref.body.montoUber === 7200, ref.body);
-          const otra = await solicitar({ direccion: "Paraguay 4500, Palermo" });
-          ok("45min: cambio completo de altura habilita nueva cotización", otra.body.creada && otra.body.id !== nueva.id, otra.body);
-        });
-      });
-      for (const k of Object.keys(store)) if (k.startsWith("cotizaciones_uber/") && k !== "cotizaciones_uber/actual" && k !== "cotizaciones_uber/ajeno") delete store[k];
-      await conHora("2026-10-26T13:40:00", async () => {
-        const viejo = await solicitar({});
-        ok("compra nueva: después de varios días no arrastra el aviso de vencimiento histórico", viejo.body.creada && !viejo.body.recotizacionPorVencimiento && !viejo.body.montoUber, viejo.body);
-      });
-    } finally {
-      for (const k of Object.keys(store)) delete store[k];
-      Object.assign(store, guardado);
-    }
-  }
-
-  // ── avisos de cotización de Uber: el bot los busca cada minuto ──
-  {
-    const guardado = { ...store };
-    for (const k of Object.keys(store)) if (k.startsWith("cotizaciones_uber/") || k.startsWith("pedidos/")) delete store[k];
-    const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
-    const nueva = (id, tel, extra) => { store["cotizaciones_uber/" + id] = { idConversacion: id, telefonoCliente: tel, direccion: "Paraguay 4500, Palermo", createdAt: hace(10), ...extra }; };
-    const buscar = () => llamar(api.agentAvisosCotizacionUber, { method: "GET" });
-    const confirmar = (id) => llamar(api.agentAvisosCotizacionUber, { method: "POST", body: { id, enviadoEn: "2026-10-28T15:00:00.000Z" } });
-    nueva("77", "5491100000077", { estado: "cotizado", montoUber: 8500, resueltoEn: hace(2) });
-    nueva("78", "5491100000078", { estado: "no_llegamos", resueltoEn: hace(2) });
-    nueva("79", "5491100000079", { estado: "cotizado", montoUber: 9000, resueltoEn: hace(2), canceladaEn: hace(1) });
-    nueva("80", "5491100000080", { estado: "cotizado", montoUber: 9000, resueltoEn: hace(2) });
-    store["pedidos/ya-compro"] = { telefono: "5491100000080", estado: "pendiente", createdAt: hace(1) };
-    nueva("81", "5491100000081", { estado: "cotizado", montoUber: 9000, createdAt: hace(90), resueltoEn: hace(60) });
-    nueva("82", "5491100000082", { estado: "pendiente" });
-    const r = await buscar();
-    const ids = r.body.avisos.map((a) => a.id).sort();
-    ok("avisos uber: devuelve el precio con la conversación, el teléfono y el monto", r.body.avisos.find((a) => a.id === "77")?.montoUber === 8500 && r.body.avisos.find((a) => a.id === "77").idConversacion === "77", r.body);
-    ok("avisos uber: el «no llegamos» va sin monto", r.body.avisos.find((a) => a.id === "78")?.noLlegamos === true && !("montoUber" in r.body.avisos.find((a) => a.id === "78")), r.body);
-    ok("avisos uber: no avisa canceladas, ya compradas, vencidas ni pendientes", JSON.stringify(ids) === JSON.stringify(["77", "78"]), ids);
-    ok("avisos uber: la que venció sin avisar queda cerrada (el panel no la muestra «Enviando…»)", store["cotizaciones_uber/81"].estado === "procesado" && store["cotizaciones_uber/81"].avisoNoEnviado === true, store["cotizaciones_uber/81"]);
-    const c = await confirmar("77");
-    ok("avisos uber: al confirmar queda procesado y el precio vale desde el envío", c.body.marcado && store["cotizaciones_uber/77"].estado === "procesado" && store["cotizaciones_uber/77"].informadoEn === "2026-10-28T15:00:00.000Z", store["cotizaciones_uber/77"]);
-    await confirmar("78");
-    ok("avisos uber: no llegamos queda procesado y sin cobertura", store["cotizaciones_uber/78"].estado === "procesado" && store["cotizaciones_uber/78"].sinCoberturaUber === true, store["cotizaciones_uber/78"]);
-    ok("avisos uber: ya avisadas, no se vuelven a mandar", (await buscar()).body.avisos.length === 0 && (await confirmar("77")).body.marcado === false);
-    for (const k of Object.keys(store)) delete store[k];
-    Object.assign(store, guardado);
-  }
-
   // ── estadísticas del bot: las manda n8n cada hora ──
   {
     const mandar = (dias) => llamar(api.agentEstadisticasBot, { method: "POST", body: { dias } });
@@ -724,11 +592,10 @@ async function main() {
     const rLejos = await resumen({ tipoEnvio: "uber", medioPago: "transferencia", direccion: { texto: "Mozart 3000, Villa Lugano" }, telefono: "+5491100009999" });
     ok("flash fijo: el resumen de una dirección lejana no se arma", rLejos.status === 400 && /correo/.test(rLejos.body.error), rLejos.body);
     const estado = await llamar(api.agentEstadoOperativo);
-    ok("flash fijo: el estado del día lo trae y las formas de entrega lo dicen", estado.body.tarifaFlash?.hastaKm === 10 && /Precio según la distancia, desde \$3\.000 \(hasta 10 km\)/.test(estado.body.plantillas.FORMAS_DE_ENTREGA), estado.body.tarifaFlash);
+    ok("flash fijo: el estado del día lo trae", estado.body.tarifaFlash?.hastaKm === 10, estado.body.tarifaFlash);
     op.tarifaFlash.activa = false;
     const apagada = await cotizar("Cabildo 2000, Belgrano");
-    ok("flash fijo: apagada, vuelve la cotización del depósito", apagada.body.ok && apagada.body.creada && apagada.body.avisarAlEquipo, apagada.body);
-    for (const k of Object.keys(store)) if (k.startsWith("cotizaciones_uber/") && store[k].telefonoCliente === "5491100009999") delete store[k];
+    ok("flash fijo: apagada, no hay Flash y no se le pide nada al depósito", apagada.body.ok === false && apagada.body.sinTarifa, apagada.body);
     store["settings/operativo"] = antes;
   }
 
@@ -948,7 +815,7 @@ async function main() {
     op.salidasMoto = { primera: "15:30", segunda: "18:30" };
     op.salidaExtraMoto = { activa: true, hora: "20:00" };
     const conExtra = await llamar(api.agentEstadoOperativo);
-    ok("extra: entrega informa tres salidas", /Tres salidas: 15:30, 18:30 y 20:00/.test(conExtra.body.plantillas.FORMAS_DE_ENTREGA), conExtra.body.plantillas.FORMAS_DE_ENTREGA);
+    ok("extra: entrega informa tres salidas", /Salidas: 15:30, 18:30 y 20:00 hs/.test(conExtra.body.plantillas.FORMAS_DE_ENTREGA), conExtra.body.plantillas.FORMAS_DE_ENTREGA);
     ok("extra: se ofrece la tercera de hoy", conExtra.body.opcionesMoto.some((o) => o.fecha === "2026-10-06" && o.tandaId === "tercera" && o.hora === "20:00"), conExtra.body.opcionesMoto);
     const enExtra = await pedido({ idConversacion: "870", idMensajeOrigen: "8701", medioPago: "al recibir", salidaSeleccionada: { fecha: "2026-10-06", tandaId: "tercera", hora: "20:00" } });
     const extraGuardado = enExtra.body.pedidoId && store[`pedidos/${enExtra.body.pedidoId}`];
@@ -956,13 +823,13 @@ async function main() {
     if (enExtra.body.pedidoId) delete store[`pedidos/${enExtra.body.pedidoId}`];
     op.salidaExtraMoto = { activa: true, hora: "18:00" };
     const antesDeLaSegunda = await llamar(api.agentEstadoOperativo);
-    ok("extra: si no queda después de la segunda no se ofrece ni se anuncia", !antesDeLaSegunda.body.opcionesMoto.some((o) => o.tandaId === "tercera") && /Dos salidas: 15:30 y 18:30/.test(antesDeLaSegunda.body.plantillas.FORMAS_DE_ENTREGA), antesDeLaSegunda.body);
+    ok("extra: si no queda después de la segunda no se ofrece ni se anuncia", !antesDeLaSegunda.body.opcionesMoto.some((o) => o.tandaId === "tercera") && /Salidas: 15:30 y 18:30 hs/.test(antesDeLaSegunda.body.plantillas.FORMAS_DE_ENTREGA), antesDeLaSegunda.body);
     op.salidaExtraMoto = { activa: true, hora: "21:00" };
     const despuesDelCorte = await llamar(api.agentEstadoOperativo);
     ok("extra: después de las 20:00 no se ofrece", !despuesDelCorte.body.opcionesMoto.some((o) => o.tandaId === "tercera"), despuesDelCorte.body.opcionesMoto);
     op.salidaExtraMoto = { activa: false, hora: "20:00" };
     const apagada = await llamar(api.agentEstadoOperativo);
-    ok("extra: apagada no se ofrece", !apagada.body.opcionesMoto.some((o) => o.tandaId === "tercera") && /Dos salidas/.test(apagada.body.plantillas.FORMAS_DE_ENTREGA), apagada.body);
+    ok("extra: apagada no se ofrece", !apagada.body.opcionesMoto.some((o) => o.tandaId === "tercera") && !/20:00 hs/.test(apagada.body.plantillas.FORMAS_DE_ENTREGA), apagada.body);
     const sinExtra = await pedido({ idConversacion: "871", idMensajeOrigen: "8711", medioPago: "al recibir", salidaSeleccionada: { fecha: "2026-10-06", tandaId: "tercera", hora: "20:00" } });
     ok("extra: apagada no deja cargar la tercera", sinExtra.status === 400, sinExtra.body);
     delete op.salidaExtraMoto;
@@ -1152,15 +1019,10 @@ async function main() {
 
 
   await conHora("2026-10-23T13:00:00",async()=>{
-    store["settings/operativo"]={...LISTAS,aliasActivo:"alias3",limitePorTanda:100};
+    store["settings/operativo"]={...LISTAS,aliasActivo:"alias3",limitePorTanda:100,tarifaFlash:{activa:true,tramosTexto:"Hasta 100 km: $10.000"}};
     const tel="5491199998101",conv="qa-rodolfo",dir="Cabildo 2000, Belgrano";
-    store['cotizaciones_uber/historica-rodolfo']={telefonoCliente:tel,idConversacion:conv,direccion:dir,createdAt:'2026-10-15T18:00:00Z',resueltoEn:'2026-10-15T18:05:00Z',estado:'procesado',montoUber:10000};
-    const estado=await llamar(api.agentEstadoOperativo,{query:{telefono:tel}});ok('Rodolfo: cotización de ocho días no aparece como compra actual',!estado.body.cotizacionUber,estado.body);
-    const nueva=await llamar(api.agentCrearCotizacionUber,{method:'POST',body:{telefonoCliente:tel,idConversacion:conv,direccion:dir}});
-    ok('Rodolfo: primera cotización nueva no dice que transcurrieron 45 minutos',nueva.body.creada&&!nueva.body.recotizacionPorVencimiento,nueva.body);
-    const cotKey='cotizaciones_uber/'+nueva.body.id;store[cotKey]={...store[cotKey],createdAt:'2026-10-23T15:59:00Z',estado:'cotizado',montoUber:10000,resueltoEn:new Date().toISOString()};
     const p=await pedido({telefono:tel,idConversacion:conv,idMensajeOrigen:'confirmo-moto',cliente:'QA Rodolfo',medioPago:'efectivo',direccion:{texto:dir},salidaSeleccionada:{fecha:'2026-10-23',tandaId:'primera',hora:'15:30'}});
-    ok('Rodolfo: moto confirmada cancela cotización que estaba pendiente',p.body.ok&&store[cotKey].canceladaEn&&store[cotKey].canceladaPorPedidoId===p.body.pedidoId,store[cotKey]);
+    ok('Rodolfo: el pedido en moto se carga',p.body.ok,p.body);
     const ref='pedidos/'+p.body.pedidoId;store[ref].estado='armado';store[ref].fechaSalida='2026-10-23';store[ref].horaSalida='13:30';
     const cambio=()=>llamar(api.agentPedido,{method:'POST',body:{pedidoId:p.body.pedidoId,telefono:tel,preview:true,direccion:{texto:'Florida 500, San Nicolás'}}});
     const antes=await cambio();ok('Armado sin pagar antes de salida: el bot muestra el cambio',antes.body.ok&&!antes.body.derivar&&store[ref].estado==='armado',antes.body);
@@ -1168,7 +1030,6 @@ async function main() {
     const url='https://chatwoot/solo-alias.jpg';const c=await llamar(api.agentGuardarComprobante,{method:'POST',body:{url,telefono:tel,idConversacion:conv,idMensaje:'alias-solo',lectura:{esComprobante:true,monto:'$35.200',numeroOperacion:'90008101',alias:'028import.gl'}}});ok('Comprobante: reconoce una cuenta válida por el alias visible',c.body.guardado&&Object.values(store).some(x=>x.idMensaje==='alias-solo'&&x.cuentaCobro==='alias1'),c.body);
     const pagoTel='5491199998102',pagoConv='qa-efectivo-uber';
     const cash=await pedido({telefono:pagoTel,idConversacion:pagoConv,idMensajeOrigen:'cash',cliente:'QA',medioPago:'efectivo',direccion:{texto:dir},salidaSeleccionada:{fecha:'2026-10-23',tandaId:'segunda',hora:'18:30'}});
-    store['cotizaciones_uber/nueva-cambio-uber']={telefonoCliente:pagoTel,idConversacion:pagoConv,direccion:dir,createdAt:new Date(Date.now()+1000).toISOString(),resueltoEn:new Date().toISOString(),estado:'cotizado',montoUber:10000};
     const prep=await llamar(api.agentPedido,{method:'POST',body:{telefono:pagoTel,pedidoId:cash.body.pedidoId,preview:true,tipoEnvio:'uber',medioPago:'transferencia'}});
     ok('Moto efectivo a Uber: no descuenta dinero que no fue pagado',prep.body.ok&&prep.body.saldoPendiente===prep.body.total,prep.body);
     const sinPago=await llamar(api.agentPedido,{method:'POST',body:{telefono:pagoTel,pedidoId:cash.body.pedidoId,tipoEnvio:'uber',medioPago:'transferencia'}});

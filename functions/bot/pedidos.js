@@ -23,7 +23,7 @@ const { PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, pue
 const { fechaBA, corta, opcionesMoto, elegirSalida, pedidosMoto, pedidosEnCola, salidaUber, uberALaHora, avisoDeHorario } = require("./salidas");
 const { esPedidoEnCurso, estaPagado, restriccionCambio } = require("./seguimiento");
 const { TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido } = require("./comprobantes");
-const { precioParaElPedido, flashConTarifa, cerrarCotizaciones } = require("./uber");
+const { SIN_TARIFA, flashConTarifa } = require("./uber");
 const { leerOperativo, envioGratisDe } = require("./campania");
 const { carritoAlCargarPedido } = require("./carritos");
 
@@ -252,20 +252,13 @@ async function procesarPedido(entrada) {
   } else if (tipoEnvio === "uber") {
     if (envioAnterior === "uber" && mismaDireccion(anterior.direccion?.texto, dir.texto)) {
       valorEnvio = anterior.valorEnvio; // un cambio de productos mantiene el Uber ya cotizado
-    } else if (tramosFlash(op)) {
-      // Tarifa fija del panel: el precio sale de la distancia (uber.flashConTarifa), sin cotización del depósito.
+    } else {
+      // Tarifa fija del panel: el precio sale de la distancia (uber.flashConTarifa).
+      if (!tramosFlash(op)) return faltaDato(SIN_TARIFA);
       const r = await flashConTarifa(op, dir.texto);
       if (r.error) return faltaDato(r.error);
       if (r.lejos) return faltaDato(r.mensaje);
       valorEnvio = r.monto;
-    } else {
-      const precio = await precioParaElPedido(telefono, dir.texto);
-      // Si el cliente ya transfirió, el precio que se le pasó vale aunque hayan pasado los 45 minutos:
-      // se carga con ese precio (aunque ya haya una recotización pendiente). Sin pago, se vuelve a cotizar.
-      if (precio.montoAnterior && !precio.monto && candidatos.length) valorEnvio = precio.montoAnterior;
-      else if (precio.vencida) return error(409, precio.error, { cotizacionVencida: true, necesitaRecotizacion: true });
-      else if (precio.error) return faltaDato(precio.error, { necesitaCotizacion: true });
-      else valorEnvio = precio.monto;
     }
   }
 
@@ -495,7 +488,6 @@ async function procesarPedido(entrada) {
     }
   }
   for (const c of usados) await vincularAlPedido(c.id, ref.id);
-  await cerrarCotizaciones(telefono, ref.id, tipoEnvio, dir.texto);
   // Un pedido nuevo cierra el carrito de la web de ese teléfono: recuperado si se le había escrito (carritos.js).
   if (!refAnterior) await carritoAlCargarPedido(telefono, ref.id, total).catch((e) => console.error("[carritos]", e));
   const notas = [pagoDeMas ? `El cliente transfirió ${pesos(pagoDeMas)} de más: avisale que quedó anotado y que el equipo se lo devuelve.` : "", avisoSinContar.trim()].filter(Boolean);

@@ -1,18 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutGrid, Home, ClipboardList, Bot, Car, ScanBarcode, Check } from 'lucide-react';
+import { LayoutGrid, Home, ClipboardList, Bot, ScanBarcode, Check } from 'lucide-react';
 
-// Las pantallas sueltas (Pedidos, Agente IA, Cotizar Uber, Escáner) son cada una autocontenida y
+// Las pantallas sueltas (Pedidos, Agente IA, Escáner) son cada una autocontenida y
 // hasta ahora no tenían forma de llegar a las otras: había que saberse la URL de memoria. Esto es
 // el único puente entre todas. Va en la barra de arriba de cada una.
 //
 // Gestión 028 aparece en la lista pero sigue pidiendo la contraseña al entrar: el link lleva a la
-// puerta, no la abre. Las otras cuatro siguen sin clave, como estaban.
+// puerta, no la abre. Las otras tres siguen sin clave, como estaban.
 const SECCIONES = [
   { id: 'gestion',   ruta: '/',             nombre: 'Gestión 028',  icon: Home,          nota: 'con clave' },
   { id: 'pedidos',   ruta: '/pedidos',      nombre: 'Pedidos',      icon: ClipboardList },
   { id: 'operativo', ruta: '/operativo',    nombre: 'Agente IA',    icon: Bot },
-  { id: 'uber',      ruta: '/cotizar-uber', nombre: 'Cotizar Uber', icon: Car },
   { id: 'escaner',   ruta: '/escaner',      nombre: 'Escáner',      icon: ScanBarcode },
 ];
 

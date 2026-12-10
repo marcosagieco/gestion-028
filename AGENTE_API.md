@@ -23,7 +23,7 @@ total, salida, cupo y validación del pago. El backend no lee la conversación: 
 | `bot/consultas.js` | `agentBuscarCatalogo`, `agentCotizarProductos`, `agentCotizarEnvio` |
 | `bot/pedidos.js` | `agentPedido`: resumen, carga y cambio de pedidos |
 | `bot/comprobantes.js` | `agentGuardarComprobante`, `agentComprobantesDeLaPausa`, `serveComprobante` y la tolerancia del pago |
-| `bot/uber.js` | `agentCrearCotizacionUber` y `agentAvisosCotizacionUber` |
+| `bot/uber.js` | `agentCrearCotizacionUber` (precio del Flash con la tarifa fija) |
 | `bot/sinstock.js` | `agentAvisosSinStock`: el depósito marca «No hay stock» y el bot le avisa al cliente |
 | `bot/carritos.js` | `carritoWeb` (lo llama la web) y `agentCarritosAbandonados`: carritos abandonados de la web |
 | `bot/stockpublico.js` | `stockPublico`: link público con qué sabores hay, para la web de venta |
@@ -50,7 +50,6 @@ Lo del día, en una sola llamada, antes de cada respuesta del agente.
   "demora": "sale con la demora habitual, más o menos 1:30 hs desde que sale la moto",
   "mayorista": { "minimoUnidades": 10, "agrupacion": "por_modelo", "dolarEnPesos": 1585, "derivarSoloNegociacion": true },
   "pedidoActual": { "id": "…", "estado": "pendiente", "tipoEnvio": "moto", "descripcion": "…", "puedeAfirmarEnCamino": false, "puedeModificar": true, "cambio": {}, "detalle": {} },
-  "cotizacionUber": { "id": "…", "estado": "cotizado", "montoUber": 7500, "venceEn": "…" },
   "carritoWeb": { "items": [{ "producto": "Elfbar Ice King", "variante": "Peach", "cantidad": 2, "precio": 24500 }], "total": 49000, "totalTexto": "$49.000", "avisadoEn": "…" },
   "plantillas": { "FORMAS_DE_ENTREGA": "…", "ALIAS": "…", "PRECIOS_VAPES": "…", "STOCK_NICOTINA": "…" }
 }
@@ -66,8 +65,6 @@ Lo del día, en una sola llamada, antes de cada respuesta del agente.
 - `pedidoActual`: el pedido **en curso** del teléfono, o `null`. Un pedido viejo que quedó pendiente
   no cuenta: en curso es el que sale hoy o más adelante, o el que se movió en el último día (cuatro
   para el correo). `puedeAfirmarEnCamino` solo es `true` si el reparto de ese pedido está en la calle hoy.
-- `cotizacionUber`: la cotización de la compra en curso, con `estado` `cotizado`, `pendiente`,
-  `vencido` (`necesitaRecotizacion: true`) o `sin_cobertura`. `null` si no hay.
 - `plantillas`: las fijas (`FORMAS_DE_ENTREGA`, `ENVIO_SEGURO`, `DESCUENTO_EFECTIVO`, `COMUNIDAD`,
   `COMPROBANTES_VALIDOS`, `GRACIAS`, `CONFIANZA`), `ALIAS` con los datos de la cuenta activa,
   `ALIAS_RESPALDO` (el alias 1, o el 2 si el activo es el 1) para el cliente que no puede transferir a la activa, las listas
@@ -137,9 +134,8 @@ el modelo. Queda en el pedido y un cambio no lo toca.
 - **Carga:** `{ pedidoId, mensaje, total, salida, tipoEnvio }`. El id sale de `idConversacion` +
   `idMensajeOrigen`: si n8n reintenta, devuelve el mismo pedido con `reutilizado: true`.
 - **Moto:** exige `salidaSeleccionada` (una de `opcionesMoto`). El cupo se controla de nuevo al guardar.
-- **Uber:** usa el precio vigente que cargó el depósito. Sin precio: `400` con `necesitaCotizacion`.
-  Vencido (más de 45 minutos desde que se le informó): `409` con `necesitaRecotizacion`. Si ya pagó,
-  se carga con el último precio que se le pasó. `horaSolicitada` programa el Uber a esa hora si se puede.
+- **Uber:** el precio sale de la tarifa fija del panel según la distancia. Sin tarifa cargada o más lejos que el
+  último tramo: `400`. `horaSolicitada` programa el Uber a esa hora si se puede.
 - **Pago por transferencia o mitad y mitad:** el backend toma los comprobantes de la compra: los que
   guardó `agentGuardarComprobante` en esta conversación y teléfono, sin usar en ningún pedido, llegados
   después del pedido que se cambia o, si es nuevo, después del último pedido, de 30 minutos antes de
@@ -187,32 +183,18 @@ desmarcan y `agentPedido` los puede usar para cargar la compra.
 
 La foto del comprobante para el panel.
 
-## `agentCrearCotizacionUber` — `{ idConversacion, telefonoCliente, nombreCliente, direccion, explicacion, pedido }`
+## `agentCrearCotizacionUber` — `{ idConversacion, telefonoCliente, direccion }`
 
-Le pide al depósito el precio del Flash. Si ya hay un precio vigente (`yaCotizado`), una pendiente
-(`yaPendiente`) o el depósito dijo «No llegamos» hoy (`sinCobertura`; otro día se puede volver a pedir), la
-devuelve sin crear otra. Hay una sola cotización abierta por compra y dirección: una pendiente sin respuesta
-en 45 minutos se le vuelve a avisar al depósito (en horario del Flash); un precio vencido se pide de nuevo.
-`avisarAlEquipo: true` cuando n8n tiene que mandarle el aviso al equipo. Fuera del horario del Flash se pide
-igual y `mensaje` dice cuándo se cotiza.
-
-## GET/POST `agentAvisosCotizacionUber`
-
-Cuando el depósito carga el precio (`cotizado`) o avisa que no llega (`no_llegamos`), el bot se lo
-avisa al cliente. El n8n lo busca cada minuto (el backend no llama al n8n: esa llamada se cortaba en el
-servidor y el cliente se quedaba sin el precio).
-
-- `GET` devuelve `{ avisos: [{ id, idConversacion, telefono, direccion, montoUber | noLlegamos }] }`: los
-  precios cargados hace menos de 45 minutos y los «no llegamos» de las últimas 24 horas. Una que ya no
-  corresponde avisar (venció sin avisarse, se canceló, se sustituyó o el cliente ya compró) queda
-  `procesado` con `avisoNoEnviado: true`, así el panel no la muestra como «Enviando al cliente…».
-- `POST { id, enviadoEn }` cuando el mensaje salió: queda `procesado` y el precio vale 45 minutos desde
-  `enviadoEn`. Si no se confirma, el siguiente minuto se vuelve a intentar.
+El precio del Flash a esa dirección con la tarifa fija del panel (`settings/operativo.tarifaFlash`), al instante:
+`{ ok, tarifaFija, montoUber, km, mensaje }`. Más lejos que el último tramo: `sinCobertura` (se ofrece correo).
+Sin tarifa cargada: `{ ok: false, sinTarifa: true }` (no hay Flash). Fuera del horario del Flash, `mensaje` dice cuándo sale.
+Hasta el 10/12/2026 también existía la cotización a mano del depósito (/cotizar-uber, `agentAvisosCotizacionUber`):
+se sacó porque con la tarifa fija no se usaba más.
 
 ## GET/POST `agentAvisosSinStock`
 
 Cuando el depósito toca «No hay stock» en un pedido de `/pedidos` y marca qué producto falta, el bot se
-lo avisa al cliente en su conversación y le ofrece lo que sí hay. Igual que el Uber: el n8n lo busca cada
+lo avisa al cliente en su conversación y le ofrece lo que sí hay. El n8n lo busca cada
 minuto (el backend no llama al n8n).
 
 - `GET` devuelve `{ avisos: [...] }`, uno por pedido:
@@ -302,7 +284,6 @@ se reemplaza entero en `bot_estadisticas/{dia}`. Lo que no es un entero positivo
 | `settings/operativo` | Listas, salidas, cupo, alias activo, situación, días sin despacho (lo carga el depósito) |
 | `pedidos` | Los pedidos del bot (`origen: "bot_n8n"`, `schemaVersion: 3`), con los mismos campos que usa el panel |
 | `comprobantes` | Los comprobantes recibidos, vinculados al pedido cuando se usan (`pedidoId`) |
-| `cotizaciones_uber` | Las cotizaciones del Flash (las ve y resuelve el depósito en /cotizar-uber) |
 | `bot_estadisticas` | Los totales del bot por día (los manda n8n) |
 | `bot_tandas`, `bot_pagos` | Bloqueos: cupo de la tanda y un pago por pedido |
 | `recorridos` | Si el reparto salió (lo escribe /reparto) |

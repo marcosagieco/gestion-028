@@ -35,7 +35,8 @@ const MOTIVOS_CARRITO = {
   modo_prueba: 'En prueba (solo se le escribe al número de prueba)',
 };
 
-const PERIODOS = [{ dias: 7, label: 'Últimos 7 días' }, { dias: 30, label: 'Últimos 30 días' }];
+// «Todo»: desde que arrancó el bot (29/10). Se traen hasta un año de días; cada día es un documento chico.
+const PERIODOS = [{ dias: 7, label: 'Últimos 7 días' }, { dias: 30, label: 'Últimos 30 días' }, { dias: 366, label: 'Todo' }];
 const porcentaje = (parte, total) => (total > 0 ? Math.round((parte / total) * 100) + '%' : '-');
 const fechaCorta = (dia) => `${dia.slice(8)}/${dia.slice(5, 7)}`;
 
@@ -51,7 +52,7 @@ export default function BotEstadisticas({ db, darkMode }) {
     setCargando(true);
     setError('');
     try {
-      const snap = await getDocs(query(collection(db, 'bot_estadisticas'), orderBy('dia', 'desc'), limit(30)));
+      const snap = await getDocs(query(collection(db, 'bot_estadisticas'), orderBy('dia', 'desc'), limit(366)));
       setDias(snap.docs.map((d) => d.data()));
       // Los carritos abandonados de la web: son pocos, se traen todos y se filtran por período.
       const snapCarritos = await getDocs(collection(db, 'carritos_web'));

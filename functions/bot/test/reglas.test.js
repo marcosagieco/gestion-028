@@ -67,7 +67,16 @@ async function main() {
   }
   const capsula = await llamar(api.agentBuscarCatalogo, { query: { consulta: "cápsulas 028" } });
   const c028 = capsula.body.resultados.find((x) => /028/.test(x.nombre));
-  ok("ficha: la cápsula 028 va con un pen a rosca 510 y el bot lo confirma", c028 && c028.fichaProducto.requierePenExterno && /Rosca 510/.test(c028.fichaProducto.compatibilidadPen) && /sí es compatible/.test(c028.fichaProducto.compatibilidadPen), c028);
+  ok("ficha: la cápsula 028 va con un pen a rosca 510 y el bot lo confirma", c028 && c028.fichaProducto.requierePenExterno && /Rosca 510/.test(c028.fichaProducto.compatibilidadPen) && /universal/.test(c028.fichaProducto.compatibilidadPen) && /Nunca pidas fotos/.test(c028.fichaProducto.compatibilidadPen), c028);
+  const { fichaDelProducto } = require("../catalogo");
+  const jeeter = fichaDelProducto("CÁPSULAS JEETER 1ML", "PRECIOS_THC");
+  ok("ficha: la cápsula Jeeter también es rosca 510 (caso Elías 10/12: el bot pedía fotos del pen)", jeeter?.requierePenExterno && /universal/.test(jeeter.compatibilidadPen), jeeter);
+  ok("ficha: un combo con batería no lleva la ficha de cápsula suelta", !fichaDelProducto("COMBO BATERÍA + CÁPSULA JEETER 1ML", "PRECIOS_THC"));
+  // Sinónimos del cliente (10/12): «cart», «cap de wax» y «cápsula» buscan lo mismo.
+  for (const consulta of ["cart 028", "cap de wax 028", "caps 028"]) {
+    const r = await llamar(api.agentBuscarCatalogo, { query: { consulta } });
+    ok(`catálogo: «${consulta}» encuentra las cápsulas 028`, r.body.resultados.some((x) => /c[aá]psulas 028/i.test(x.nombre)), r.body.resultados.map((x) => x.nombre));
+  }
   const vape = await llamar(api.agentBuscarCatalogo, { query: { consulta: "Elfbar TE" } });
   ok("ficha: un vape de nicotina no lleva ficha THC", !vape.body.resultados[0].fichaProducto, vape.body.resultados[0]);
 
@@ -130,15 +139,11 @@ async function main() {
     ok("horario: cerca de las 20 avisa sin exigir anticipado en moto al recibir", cerca.cercaDelCierre && cerca.aviso.texto.includes("20:00") && cerca.aviso.texto.includes("no necesitan el 100% anticipado"), cerca);
   });
   await conHora("2026-10-27T13:00:00", async () => {
-    limpiar({ ...LISTAS, limitePorTanda: 100 });
+    limpiar({ ...LISTAS, limitePorTanda: 100, tarifaFlash: { activa: true, tramosTexto: "Hasta 100 km: $7.500" } });
     const estado = await llamar(api.agentEstadoOperativo);
-    ok("uber: la plantilla de entregas dice que se puede coordinar un horario", estado.body.plantillas.FORMAS_DE_ENTREGA.includes("Podés coordinar un horario de envío"), null);
+    ok("envíos: la plantilla es la del cliente (10/12), con el Flash de 13:30 a 20 hs y sin cotizar a mano", /FORMAS DE ENVÍO/.test(estado.body.plantillas.FORMAS_DE_ENTREGA) && /De 13:30 a 20 hs/.test(estado.body.plantillas.FORMAS_DE_ENTREGA) && /Demora aprox: 1:30 hs/.test(estado.body.plantillas.FORMAS_DE_ENTREGA), estado.body.plantillas.FORMAS_DE_ENTREGA);
     const telefono = "5491100000888", direccion = "Cabildo 2000, Belgrano";
     const items = [{ producto: "ELFBAR TE 30K", variante: "Bubbaloo Grape", cantidad: 1 }];
-    const q = await post(api.agentCrearCotizacionUber, { idConversacion: "qa-uber-horario", telefonoCliente: telefono, direccion, pedido: { items, cliente: "QA horario", horaSolicitada: "16:30" } });
-    const clave = "cotizaciones_uber/" + q.body.id;
-    ok("uber: la cotización guarda las 16:30 que pidió el cliente", store[clave]?.pedidoBorrador?.horaSolicitada === "16:30", store[clave]);
-    store[clave] = { ...store[clave], estado: "cotizado", montoUber: 7500, resueltoEn: new Date().toISOString() };
     const r = await resumen({ telefono, tipoEnvio: "uber", direccion: { texto: direccion }, items, horaSolicitada: "16:30" });
     ok("uber: el resumen sale a las 16:30 pedidas y no en la primera tanda", r.body.ok && /16:30 \(horario pedido por el cliente\)/.test(r.body.mensaje) && r.body.total === 23000 + 7500, r.body);
   });

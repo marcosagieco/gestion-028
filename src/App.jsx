@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useId, useCallback } from 
 import {
   Plus, Trash2, Save, TrendingUp, TrendingDown, Info, DollarSign, Package, UserCircle,
   ShoppingCart, Wallet, Activity, LogOut, Moon, Sun, AlertTriangle, Calendar, Award, FolderOpen, ChevronRight, ChevronDown, ChevronUp, ChevronLeft, Box, Users, BarChart3, CheckCircle, Clock, Settings, Truck, Home, Percent, Flame, WifiOff, Download, XCircle, Search, ArrowUpDown, Star, Copy, Sparkles, Send, Minimize2, RotateCcw, Target, RefreshCw, Receipt, Minus, ArrowDownLeft, ArrowUpRight, Landmark, CreditCard, ArrowLeftRight, Pencil, Check, ClipboardList, GripVertical,
-  UserCog, HandCoins, CalendarClock, History, Bike, Eye, EyeOff, Bot, Car, ScanBarcode
+  UserCog, HandCoins, CalendarClock, History, Bike, Eye, EyeOff, Bot, ScanBarcode
 } from 'lucide-react';
 
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Bar, ComposedChart, Line, ReferenceLine, Cell } from 'recharts';
@@ -70,7 +70,7 @@ const BATCH_CATEGORIES = ['THC', 'APPLE', 'PERFUMES', 'NICOTINA'];
 
 // Clave del panel de Gestión 028 — la única pantalla donde están los números del negocio (ventas,
 // ganancias, billeteras, deudas, sueldos). Antes era la clave 1717 guardada bajo '028_user', la
-// MISMA que pedían Agente IA, Cotizar Uber, Pedidos y Reparto: quien entraba a cualquiera de esas
+// MISMA que pedían Agente IA, Pedidos y Reparto: quien entraba a cualquiera de esas
 // pantallas quedaba habilitado acá también con solo escribir la dirección del panel. Ahora esas
 // pantallas no piden nada (las usa el depósito y los repartidores desde el celular) y esta guarda
 // su permiso aparte, bajo su propia llave: nada de lo que se toque allá abre esto. La llave es
@@ -8727,16 +8727,6 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
             >
                 <Bot size={16} strokeWidth={2} className="flex-shrink-0" />
                 {!sidebarCollapsed && <span>Agente IA</span>}
-            </Link>
-            <Link
-                to="/cotizar-uber"
-                title={sidebarCollapsed ? 'Cotizar Uber' : undefined}
-                className={`flex items-center gap-3 py-2.5 rounded-xl font-medium text-sm transition-colors duration-150 ${sidebarCollapsed ? 'justify-center px-0' : 'px-3'} ${
-                    darkMode ? 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-100' : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
-                }`}
-            >
-                <Car size={16} strokeWidth={2} className="flex-shrink-0" />
-                {!sidebarCollapsed && <span>Cotizar Uber</span>}
             </Link>
             <Link
                 to="/escaner"

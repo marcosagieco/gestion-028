@@ -61,12 +61,37 @@ function restriccionCambio(pedido, ahora = Date.now()) {
 // pedido, si no a un cliente del segundo se le diría que salió solo porque salió el primero. Los
 // documentos salen de src/reparto/repartidores.js.
 const DOC_RECORRIDO = { moto1: "activo", moto2: "activo_moto2", moto3: "activo_moto3" };
+// A qué reparto va el pedido: la misma regla que el panel (repartidores.js, repartidorDe). Uno de la salida de
+// las 20:00 que quedó en moto2 sin que nadie lo eligiera va a la moto de la noche.
+function repartidorDe(pedido) {
+  if (pedido?.tandaSalida === "tercera" && pedido?.repartidor === "moto2" && !pedido?.turnoManual) return "moto3";
+  return DOC_RECORRIDO[pedido?.repartidor] ? pedido.repartidor : "moto1";
+}
 async function repartoEnLaCalle(pedido, ahora = Date.now()) {
-  const doc = await db.collection("recorridos").doc(DOC_RECORRIDO[pedido.repartidor] || DOC_RECORRIDO.moto1).get();
+  const doc = await db.collection("recorridos").doc(DOC_RECORRIDO[repartidorDe(pedido)]).get();
   const r = doc.exists ? doc.data() : null;
   if (!r || r.estado !== "en_calle" || !Number.isFinite(instante(r.salidaEn))) return false;
   const fecha = fechaBA(new Date(instante(r.salidaEn)));
   return fecha === fechaBA(new Date(ahora)) && (!pedido.fechaSalida || pedido.fechaSalida === fecha);
+}
+
+// Con la moto en la calle: cuántas entregas tiene antes que la de este pedido, en el orden del recorrido que ve
+// el repartidor (RepartoMoto.jsx: los armados de moto de su reparto, sin los pasados a otro día, por
+// ordenRecorrido). Lucio (10/12): «faltan dos direcciones para la tuya», «es la siguiente». null si el pedido
+// todavía no tiene lugar en el recorrido. Nunca se dice a dónde van las otras.
+async function lugarEnElRecorrido(pedido, ahora = Date.now()) {
+  if (pedido.ordenRecorrido == null) return null;
+  const hoy = fechaBA(new Date(ahora));
+  const rep = repartidorDe(pedido);
+  const snap = await db.collection("pedidos").where("estado", "==", "armado").get();
+  const paradas = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((p) => p.tipoEnvio === "moto" && p.direccion && !(/^\d{4}-\d{2}-\d{2}$/.test(p.programadoPara || "") && p.programadoPara > hoy)
+      && repartidorDe(p) === rep)
+    .sort((a, b) => (a.ordenRecorrido ?? 999) - (b.ordenRecorrido ?? 999));
+  const i = paradas.findIndex((p) => p.id === pedido.id);
+  if (i < 0) return null;
+  return { entregasAntes: i, esLaSiguiente: i === 0, entregasPendientes: paradas.length,
+    texto: i === 0 ? "la moto va ahora a su dirección: es la próxima entrega" : `faltan ${i} ${i === 1 ? "entrega" : "entregas"} antes de la suya` };
 }
 
 const ESTADOS = {
@@ -87,6 +112,7 @@ async function pedidoEnCurso(telefono) {
   if (!pedido) return null;
   const tipoEnvio = pedido.datosCorreo ? "correo" : pedido.tipoEnvio;
   const enLaCalle = tipoEnvio === "moto" && pedido.estado === "armado" && await repartoEnLaCalle(pedido);
+  const recorrido = enLaCalle ? await lugarEnElRecorrido(pedido) : null;
   return {
     id: pedido.id,
     estado: pedido.estado,
@@ -95,6 +121,8 @@ async function pedidoEnCurso(telefono) {
     fechaSalida: pedido.fechaSalida || null,
     horaSalida: pedido.horaSalida || null,
     puedeAfirmarEnCamino: enLaCalle,
+    // Con la moto en la calle: { entregasAntes, esLaSiguiente, entregasPendientes, texto } o null.
+    recorrido,
     pagado: estaPagado(pedido),
     sinStock: sinStockActivo(pedido),
     puedeModificar: pedido.origen === "bot_n8n" && restriccionCambio(pedido).permitido,
