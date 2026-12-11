@@ -389,6 +389,23 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     try { await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: ci.pagosSaldo.filter((_, j) => j !== i) }); }
     catch (e) { avisar('No se pudo borrar: ' + e.message); }
   };
+  // Corregir el monto de un pago ya anotado (ej. se anotó que pagó más de lo que pagó). Queda el
+  // monto de antes y la hora de la corrección. En 0 se borra el pago. Lo que falte se ve como deuda.
+  const [editandoPago, setEditandoPago] = useState(null); // { ciId, i, monto }
+  const guardarPagoEditado = async (ci) => {
+    const { i } = editandoPago;
+    const pg = ci.pagosSaldo[i];
+    const monto = aNumero(editandoPago.monto);
+    const lista = monto > 0
+      ? ci.pagosSaldo.map((x, j) => j === i ? { ...x, monto, montoAntes: x.montoAntes ?? x.monto, corregidoEn: new Date().toISOString() } : x)
+      : ci.pagosSaldo.filter((_, j) => j !== i);
+    try {
+      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: lista });
+      setEditandoPago(null);
+      const falta = Math.max(0, Math.abs(Math.round(ci.saldo || 0)) - lista.reduce((s, x) => s + (x.monto || 0), 0));
+      avisar(monto === pg.monto ? 'Sin cambios.' : falta > 0 ? `Corregido. Quedan ${formatARS(falta)} sin pagar.` : 'Corregido.');
+    } catch (e) { avisar('No se pudo corregir: ' + e.message); }
+  };
   const diasDeCierre = (ci) => ci.dia ? nombreDia(ci.dia) : (ci.dias || []).map(d => nombreDia(d)).join(', ');
   const textoDeuda = (ci) => {
     const f = formatARS(faltaDeCierre(ci));
@@ -904,10 +921,21 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                         {ci.pagosSaldo?.length > 0 && (
                           <div className={`mt-2 pt-2 ${linea}`}>
                             <p className={`text-[11px] font-black uppercase tracking-widest ${suave}`}>Pagos anotados</p>
-                            {ci.pagosSaldo.map((pg, i) => (
+                            {ci.pagosSaldo.map((pg, i) => editandoPago?.ciId === ci.id && editandoPago.i === i ? (
+                              <div key={i} className={`mt-1.5 rounded-xl border p-2.5 ${dm ? 'border-amber-500/30 bg-amber-500/[0.06]' : 'border-amber-200 bg-amber-50'}`}>
+                                <p className={`text-[12px] font-bold ${suave}`}>¿Cuánto te pagó de verdad? (anotado: {formatARS(pg.monto)}) — 0 lo borra</p>
+                                <div className="flex gap-2 mt-1.5">
+                                  <input value={editandoPago.monto} onChange={e => setEditandoPago(x => ({ ...x, monto: e.target.value.replace(/[^\d.,]/g, '') }))} inputMode="decimal" autoFocus
+                                    className={`flex-1 min-w-0 h-10 px-3 rounded-lg border outline-none font-black tabular-nums ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
+                                  <button onClick={() => guardarPagoEditado(ci)} className="h-10 px-3 rounded-lg text-sm font-black bg-amber-500 text-white">Guardar</button>
+                                  <button onClick={() => setEditandoPago(null)} className={`h-10 px-3 rounded-lg text-sm font-bold ${botonGris}`}>Cancelar</button>
+                                </div>
+                              </div>
+                            ) : (
                               <p key={i} className={`flex items-center gap-2 text-[13px] mt-0.5 ${tx}`}>
-                                <span className="flex-1">{MEDIOS_PAGO_SALDO[pg.medio] ? <b>{pg.medio === 'efectivo' ? '💵' : '🏦'} {MEDIOS_PAGO_SALDO[pg.medio]} · </b> : null}{fechaHora(pg.fecha)}{pg.alCerrar ? ' (al cerrar)' : ''}</span>
+                                <span className="flex-1">{MEDIOS_PAGO_SALDO[pg.medio] ? <b>{pg.medio === 'efectivo' ? '💵' : '🏦'} {MEDIOS_PAGO_SALDO[pg.medio]} · </b> : null}{fechaHora(pg.fecha)}{pg.alCerrar ? ' (al cerrar)' : ''}{pg.montoAntes != null ? ` · corregido (era ${formatARS(pg.montoAntes)})` : ''}</span>
                                 <b className="tabular-nums">{formatARS(pg.monto)}</b>
+                                {puedeCerrar && <button onClick={() => setEditandoPago({ ciId: ci.id, i, monto: String(pg.monto) })} title="Corregir monto" className="text-amber-500"><Pencil size={13}/></button>}
                                 {puedeCerrar && <button onClick={() => borrarPago(ci, i)} title="Borrar pago" className="text-rose-400"><Trash2 size={13}/></button>}
                               </p>
                             ))}

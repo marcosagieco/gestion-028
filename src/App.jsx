@@ -1511,20 +1511,42 @@ const PremiumMetricCard = ({ title, value, subtitle, change, sparkline, sparklin
 };
 
 // --- MODAL: de dónde viene cada gasto (Gastos Totales / Gastos Empresa en Inicio) ---
-// Qué movimientos del flujo de caja cuentan como gasto en Inicio. Desde el 09/12/2026 cuentan los
-// Retiros y NO los Pagos (los pagos salen de la cuenta Ahorros, que es plata ya apartada). Lo anterior
-// a esa fecha queda con el criterio viejo (contaban los pagos, no los retiros) para no cambiar los
-// números de días y meses que ya pasaron.
-const CAMBIO_PAGO_RETIRO = new Date(2026, 11, 9);
+// Qué movimientos del flujo de caja cuentan como gasto en Inicio. Desde el lunes 07/12/2026 cuentan
+// los Retiros y NO los Pagos (los pagos salen de la cuenta Ahorros, que es plata ya apartada). Lo
+// anterior a esa fecha queda con el criterio viejo (contaban los pagos, no los retiros) para no
+// cambiar los números de días y meses que ya pasaron.
+// Los retiros que son compra de mercadería (la descripción dice "compra", ej. "compra stock / thc")
+// NO cuentan: ese costo ya se descuenta como costo de lo vendido, contarlo acá lo restaría dos veces.
+const CAMBIO_PAGO_RETIRO = new Date(2026, 11, 7);
+const esCompraStock = (m) => /\bcompra/i.test(m?.description || '');
 const cuentaEnInicio = (m) => {
   if (!m?.date) return false;
   const d = new Date(m.date);
   if (isNaN(d.getTime())) return false;
-  return d >= CAMBIO_PAGO_RETIRO ? m.type === 'retiro' : m.type === 'pago';
+  return d >= CAMBIO_PAGO_RETIRO ? (m.type === 'retiro' && !esCompraStock(m)) : m.type === 'pago';
 };
+// Cotización para pasar a pesos un movimiento de una cuenta en dólares (USD/USDT): la de la última
+// compra/venta de dólares (transferencia con cotización) hasta ese día; si no hubo antes, la primera
+// que haya. Sin ninguna, 0 (no se suma) antes que sumar dólares como si fueran pesos.
+const cotizacionAl = (cashFlow, fecha) => {
+  let antes = null, despues = null;
+  for (const t of cashFlow) {
+    const r = Number(t.exchangeRate);
+    if (t.type !== 'transferencia' || !(r > 0) || !(isForeignAcc(t.account) || isForeignAcc(t.accountTo))) continue;
+    const d = new Date(t.date);
+    if (isNaN(d.getTime())) continue;
+    if (d <= fecha) { if (!antes || d > antes.d) antes = { d, r }; }
+    else if (!despues || d < despues.d) despues = { d, r };
+  }
+  return (antes || despues)?.r || 0;
+};
+// Monto en pesos con el que un movimiento entra en las cuentas de Inicio.
+const pesosEnInicio = (m, cashFlow) => isForeignAcc(m.account)
+  ? (m.amount || 0) * cotizacionAl(cashFlow, new Date(m.date))
+  : (m.amount || 0);
 const GASTO_BREAKDOWN_META = {
   gasto:  { label: 'Gastos',    desc: 'Cargados como Gasto en la sección Gastos', color: '#f43f5e', icon: Wallet },
-  pago:   { label: 'Retiros y pagos', desc: 'Retiros desde el 09/12/2026; antes de esa fecha, los Pagos', color: '#3b82f6', icon: CreditCard },
+  pago:   { label: 'Retiros y pagos', desc: 'Retiros desde el 07/12/2026 (sin compras de stock; los de dólares pasados a pesos); antes de esa fecha, los Pagos', color: '#3b82f6', icon: CreditCard },
   ads:    { label: 'Meta Ads',  desc: 'Inversión publicitaria del período', color: '#6366f1', icon: Target },
 };
 // Badge de "grupo" para un gasto/pago en el Historial de Ingresos — se puede tocar para asignarle
@@ -4699,9 +4721,11 @@ export default function App() {
           };
 
           const fSales = sales.filter(s => inRange(s.date) && !s.isFalla && !s.isRobo);
-          // Movimientos del flujo de caja que cuentan como gasto: desde el 09/12/2026 los Retiros
+          // Movimientos del flujo de caja que cuentan como gasto: desde el 07/12/2026 los Retiros
           // (los Pagos salen de Ahorros y ya no cuentan); antes de esa fecha, los Pagos. Ver cuentaEnInicio.
-          const fPagos = cashFlow.filter(m => cuentaEnInicio(m) && inRange(m.date));
+          // Los de cuentas en dólares entran pasados a pesos (pesosEnInicio).
+          const fPagos = cashFlow.filter(m => cuentaEnInicio(m) && inRange(m.date))
+            .map(m => isForeignAcc(m.account) ? { ...m, amount: pesosEnInicio(m, cashFlow), montoDolares: m.amount } : m);
           // Los gastos que carga solo el sync de Meta Ads (source: 'meta_ads_auto', ver más abajo)
           // quedan AFUERA de este total a propósito: el gasto de publicidad se muestra siempre por
           // su propio lado, con el dato que viene directo de la API de Meta (homeAdSpend en
@@ -5367,7 +5391,7 @@ export default function App() {
       if (isNaN(d.getTime())) return;
       const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
       const idx = dayKeys.indexOf(key);
-      if (idx >= 0) exps[idx] += m.amount || 0;
+      if (idx >= 0) exps[idx] += pesosEnInicio(m, cashFlow);
     });
     batches.forEach(b => {
       if (!b.createdAt) return;
@@ -8473,7 +8497,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
           gananciaEnvio:     <PremiumMetricCard key="gananciaEnvio" darkMode={darkMode} title="Ganancia Envío" value={formatMoney(cur.totalShippingProfit)} subtitle="Lo cobrado por envío menos lo que costó" change={pct(cur.totalShippingProfit, prev?.totalShippingProfit)} sparkline={sparklines?.shipProfit} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Diferencia entre lo que cobraste al cliente por envío y lo que te costó a vos el envío." />,
           gastosTotales:     <PremiumMetricCard key="gastosTotales" darkMode={darkMode} title="Gastos Totales" value={formatMoney(totalExpWithAds)} subtitle={homeAdSpend > 0 ? `Incluye ${formatMoney(homeAdSpend)} de Meta Ads` : 'Logística y operativos'} change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expensesWithAds} sparklineLabels={L} sparklineFormatter={fMoney} tooltip={homeAdSpend > 0 ? `Gastos anotados por vos (${formatMoney(cur.totalGlobalExpenses)}) + Meta Ads del período (${formatMoney(homeAdSpend)}). Cada uno se cuenta una sola vez.` : undefined}
             onClick={(e) => openGastosModal(e, { title: 'Gastos Totales', gasto: cur.expenseBreakdown.gasto, pago: cur.expenseBreakdown.pago, gastoEntries: cur.expenseBreakdown.gastoEntries, pagoEntries: cur.expenseBreakdown.pagoEntries, ...(homeAdSpend > 0 ? { ads: homeAdSpend } : {}) })} />,
-          gastosEmpresa:     <PremiumMetricCard key="gastosEmpresa" darkMode={darkMode} title="Gastos Empresa" value={formatMoney(cur.totalGlobalExpenses)} subtitle="Los gastos que anotaste" change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expenses} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gastos operativos, logística y fijos que cargaste vos, incluyendo los retiros del flujo de caja. No incluye Meta Ads (se muestra aparte, en su propia tarjeta y adentro de Gastos Totales). Los pagos no cuentan: salen de Ahorros (hasta el 08/12 era al revés)."
+          gastosEmpresa:     <PremiumMetricCard key="gastosEmpresa" darkMode={darkMode} title="Gastos Empresa" value={formatMoney(cur.totalGlobalExpenses)} subtitle="Los gastos que anotaste" change={pct(cur.totalGlobalExpenses, prev?.totalGlobalExpenses)} bajarEsMejor sparkline={sparklines?.expenses} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gastos operativos, logística y fijos que cargaste vos, incluyendo los retiros del flujo de caja. No incluye Meta Ads (se muestra aparte, en su propia tarjeta y adentro de Gastos Totales). Los pagos no cuentan: salen de Ahorros (hasta el 06/12 era al revés). Los retiros por compra de stock no cuentan y los de dólares se pasan a pesos."
             onClick={(e) => openGastosModal(e, { title: 'Gastos Empresa', gasto: cur.expenseBreakdown.gasto, pago: cur.expenseBreakdown.pago, gastoEntries: cur.expenseBreakdown.gastoEntries, pagoEntries: cur.expenseBreakdown.pagoEntries })} />,
           gastoMetaAds:      <PremiumMetricCard key="gastoMetaAds" darkMode={darkMode} title="Gasto Meta Ads" value={homeAdSpend > 0 ? formatMoney(homeAdSpend) : '—'} subtitle="Publicidad en Facebook e Instagram" change={null} sparkline={sparklines?.adSpend} sparklineLabels={L} sparklineFormatter={fMoney} tooltip="Gasto total en publicidad de Meta Ads durante el período seleccionado" />,
           inversion:         <PremiumMetricCard key="inversion" darkMode={darkMode} title="Inversión" value={formatMoney(cur.totalInvestment)} subtitle="Mercadería comprada en el período" change={null} sparkline={sparklines?.investment} sparklineLabels={L} sparklineFormatter={fMoney} />,
