@@ -20,7 +20,7 @@ const { conClave } = require("./http");
 const { normalizarTelefono, hashCorto, pesos } = require("./texto");
 const { PAGO_LABEL, formaDePago, pagaAntes, descuentoDe, lineaEnTexto, cotizarProductos } = require("./precios");
 const { PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, puedeRetirar, tramosFlash } = require("./envios");
-const { fechaBA, corta, opcionesMoto, elegirSalida, pedidosMoto, pedidosEnCola, salidaUber, uberALaHora, avisoDeHorario } = require("./salidas");
+const { fechaBA, corta, opcionesMoto, elegirSalida, pedidosMoto, pedidosEnCola, salidaUber, uberALaHora, uberEnFecha, avisoDeHorario } = require("./salidas");
 const { esPedidoEnCurso, estaPagado, restriccionCambio } = require("./seguimiento");
 const { TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido } = require("./comprobantes");
 const { SIN_TARIFA, flashConTarifa } = require("./uber");
@@ -328,7 +328,14 @@ async function procesarPedido(entrada) {
   let horaPedida = String(b.horaSolicitada || "").trim();
   if (horaPedida && tipoEnvio === "uber" && cuando && !(conservarSalida && entrada.horaSolicitada === undefined) && enHHMM(horaPedida) === enHHMM(cuando.hora)) horaPedida = "";
   if (horaPedida && tipoEnvio !== "uber") return faltaDato("la hora solicitada solo se puede programar para Uber");
-  if (horaPedida && !(conservarSalida && entrada.horaSolicitada === undefined)) {
+  // Flash para un día posterior al de la próxima salida: salidaSeleccionada { fecha, hora? } (salidas.uberEnFecha).
+  const fechaFlash = tipoEnvio === "uber" ? String(entrada.salidaSeleccionada?.fecha || "") : "";
+  if (fechaFlash && cuando && fechaFlash !== cuando.fecha) {
+    const r = uberEnFecha(op, fechaFlash, horaPedida || entrada.salidaSeleccionada.hora);
+    if (r.error) return faltaDato(r.error);
+    cuando = r.salida;
+    horaPedida = r.conHora ? r.salida.hora : "";
+  } else if (horaPedida && !(conservarSalida && entrada.horaSolicitada === undefined)) {
     const r = uberALaHora(op, horaPedida, cuando);
     if (r.error) return faltaDato(r.error);
     cuando = r.salida;

@@ -8,7 +8,7 @@ const { textoDe, pesos } = require("./texto");
 const { LISTAS_DEL_PANEL, sinPrecios } = require("./catalogo");
 const { TRAMOS_DESCUENTO_EFECTIVO, MINIMO_MAYORISTA } = require("./precios");
 const { PRECIO_ENVIO_SEGURO, CORREO, puedeRetirar, tramosFlash } = require("./envios");
-const { salidasMoto, opcionesMoto, pedidosMoto, pedidosEnCola, salidaUber, demora, demoraCorta, avisoDeHorario } = require("./salidas");
+const { salidasMoto, opcionesMoto, pedidosMoto, pedidosEnCola, salidaUber, demora, demoraCorta, avisoDeHorario, diasFlash, salidaDomingoMoto } = require("./salidas");
 const { pedidoEnCurso, ultimaCompra } = require("./seguimiento");
 const { carritoDelCliente } = require("./carritos");
 const { TOLERANCIA_COMPROBANTE } = require("./comprobantes");
@@ -59,7 +59,8 @@ function plantillasDelDia(op, demoraMoto) {
   plantillas.STOCK_APPLE_ACCESORIOS = sinPrecios(plantillas.APPLE_ACCESORIOS);
   // Las salidas de moto del panel (la de las 20:00 solo si está prendida): «15:30, 18:30 y 20:00 hs».
   const salidas = salidasMoto(op).map((t) => t.hora);
-  const textoSalidas = salidas.slice(0, -1).join(", ") + " y " + salidas.at(-1) + " hs";
+  // Los domingos sale una sola, a las 17 (salidas.js).
+  const textoSalidas = salidas.slice(0, -1).join(", ") + " y " + salidas.at(-1) + " hs (domingos: una sola, a las " + salidaDomingoMoto(op) + " hs)";
   // Con el envío gratis prendido en el panel, la moto lo dice (solo CABA).
   const gratis = op.envioGratisActivo ? `\n🎁 Envío gratis en CABA con compras desde ${pesos(op.envioGratisActivo.desde)}` : "";
   plantillas.FORMAS_DE_ENTREGA = plantillas.FORMAS_DE_ENTREGA
@@ -86,6 +87,8 @@ const agentEstadoOperativo = conClave(async (req, res) => {
     ok: true,
     opcionesMoto: opciones.slice(0, 4),
     // Más adelante también hay salidas (hasta 14 días): si el cliente pide otro día, el bot lo ofrece de acá.
+    // El horario del Flash de hoy y los próximos días (salidas.diasFlash): { fecha, dia, semana, desde, hasta }.
+    diasFlash: diasFlash(op),
     diasMoto: [...new Map(opciones.map((o) => [o.fecha, {
       fecha: o.fecha, dia: o.dia,
       semana: new Date(`${o.fecha}T12:00:00-03:00`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "America/Argentina/Buenos_Aires" }),

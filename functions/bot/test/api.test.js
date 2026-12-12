@@ -165,6 +165,15 @@ async function main() {
     const mismaHora = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", horaSolicitada: horaNatural }));
     ok("uber: la hora de la próxima salida no se marca como pedida por el cliente", horaNatural && mismaHora.body.ok && new RegExp(`a las ${horaNatural}`).test(mismaHora.body.mensaje)
       && !/horario pedido por el cliente/.test(mismaHora.body.mensaje), { horaNatural, mensaje: mismaHora.body.mensaje });
+    // Camila (12/12): el Flash para otro día. Antes solo se podía el primer día con salida.
+    const f1 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", salidaSeleccionada: { fecha: "2026-09-24" } }));
+    ok("uber otro día: sin hora sale en la primera tanda de ese día", f1.body.ok && /24\/09/.test(f1.body.mensaje) && /13:30/.test(f1.body.mensaje) && !/horario pedido por el cliente/.test(f1.body.mensaje), f1.body);
+    const f2 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", salidaSeleccionada: { fecha: "2026-09-24" }, horaSolicitada: "18:00" }));
+    ok("uber otro día: con hora pedida", f2.body.ok && /24\/09/.test(f2.body.mensaje) && /18:00 \(horario pedido por el cliente\)/.test(f2.body.mensaje), f2.body);
+    const f3 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", salidaSeleccionada: { fecha: "2026-10-04" }, horaSolicitada: "13:30" }));
+    ok("uber otro día: el domingo antes de las 17 no", f3.status === 400 && /17:00/.test(f3.body.error), f3.body);
+    const f4 = await conHora("2026-09-22T14:00:00", () => resumen({ tipoEnvio: "uber", salidaSeleccionada: { fecha: "2026-12-30" } }));
+    ok("uber otro día: más allá de 14 días no", f4.status === 400 && /no hay Flash/.test(f4.body.error), f4.body);
     const r8 = await resumen({ tipoEnvio: "moto", horaSolicitada: "19:00" });
     ok("moto: no acepta la hora programada de Uber", r8.status === 400 && /solo se puede programar para Uber/.test(r8.body.error), r8.body);
     const r9 = await conHora("2026-09-22T14:00:00", () => pedido({ tipoEnvio: "uber", horaSolicitada: "19:00", comprobante: { numero: "19000001" } }));
@@ -477,6 +486,21 @@ async function main() {
     ok("salida: fechas mal cargadas se ignoran", d3 === "mañana 17:00", d3);
     const d4 = await salidaCon("2026-09-27T12:00:00", 0, { salidasMoto: { primera: "16:00", segunda: "19:00" } }, "salida");
     ok("moto: un dia sin despacho respeta las nuevas tandas del panel", d4 === "mañana 16:00", d4);
+    // Domingo: una sola moto, a las 17 (Lucio, 12/12). El sábado 03/10 a la noche se ofrece el domingo 04/10 a las 17.
+    const domingoSolo = async (hora, extra = {}) => {
+      store["settings/operativo"] = { ...operativo, proximaSalida: "", diasSinDespacho: [], ...extra };
+      return (await conHora(hora, () => llamar(api.agentEstadoOperativo))).body;
+    };
+    const dom1 = await domingoSolo("2026-10-03T22:00:00");
+    const delDomingo = dom1.opcionesMoto.filter((o) => o.fecha === "2026-10-04");
+    ok("moto: el domingo sale una sola, a las 17:00", delDomingo.length === 1 && delDomingo[0].hora === "17:00" && delDomingo[0].tandaId === "primera", delDomingo);
+    ok("moto: el lunes vuelven las dos", dom1.opcionesMoto.filter((o) => o.fecha === "2026-10-05").length === 2, dom1.opcionesMoto);
+    ok("moto: formas de entrega avisa lo del domingo", /domingos: una sola, a las 17:00 hs/.test(dom1.plantillas.FORMAS_DE_ENTREGA), dom1.plantillas.FORMAS_DE_ENTREGA);
+    ok("flash: horario de los próximos días (domingo desde las 17)", dom1.diasFlash.find((d) => d.fecha === "2026-10-04")?.desde === "17:00" && dom1.diasFlash[0].desde === "13:30", dom1.diasFlash);
+    const dom2 = await domingoSolo("2026-10-04T17:00:00");
+    ok("moto: el domingo a las 17 ya pasó, sale el lunes", dom2.opcionesMoto[0]?.fecha === "2026-10-05", dom2.opcionesMoto[0]);
+    const dom3 = await domingoSolo("2026-10-03T22:00:00", { salidaDomingoMoto: "16:00", salidaExtraMoto: { activa: true, hora: "20:00" } });
+    ok("moto: el domingo usa la hora del panel y no suma la extra", JSON.stringify(dom3.opcionesMoto.filter((o) => o.fecha === "2026-10-04").map((o) => o.hora)) === '["16:00"]', dom3.opcionesMoto);
     const s1 = await salidaCon("2026-09-22T15:00:00", 0, { situacion: "solo_manana" });
     ok("salida: si el panel dice que hoy no sale más, mañana", s1 === "mañana 13:30", s1);
     const s2 = await salidaCon("2026-09-22T16:50:00", 3, { limitePorTanda: 3 });
