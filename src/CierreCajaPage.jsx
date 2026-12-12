@@ -31,7 +31,8 @@ if (!db) db = getFirestore(fbApp);
 const TODOS_LOS_TURNOS = REPARTIDORES.map(r => r.id);
 
 export default function CierreCajaPage() {
-  const [dm] = useState(() => localStorage.getItem('028_dark_mode') === 'true');
+  // Siempre en modo oscuro (pedido de Marcos).
+  const dm = true;
   const [pedidos, setPedidos] = useState([]);
 
   useEffect(() => { document.title = 'Cierre de caja · 028'; }, []);

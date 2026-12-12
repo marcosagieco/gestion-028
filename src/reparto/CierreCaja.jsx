@@ -208,6 +208,20 @@ function textoWhatsApp(c, nombre) {
 }
 
 
+// En la compu (pantalla ancha) el cierre se arma en dos columnas, con los pasos a la vista y todo el
+// detalle desplegado. En el celular queda como siempre.
+const CONSULTA_COMPU = '(min-width: 1024px)';
+function useEsCompu() {
+  const [es, setEs] = useState(() => typeof window !== 'undefined' && window.matchMedia(CONSULTA_COMPU).matches);
+  useEffect(() => {
+    const m = window.matchMedia(CONSULTA_COMPU);
+    const cambio = () => setEs(m.matches);
+    m.addEventListener('change', cambio);
+    return () => m.removeEventListener('change', cambio);
+  }, []);
+  return es;
+}
+
 // ¿Este pago lo marcó el cierre `ci`? Los cierres viejos no guardaban el cierreId en el viaje: se
 // reconoce porque se marcó pagado en el mismo momento del cierre.
 const viajeDeEsteCierre = (m, ci) => m && m.pagado && (m.cierreId === ci.id
@@ -220,6 +234,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
   const [sel, setSel] = useState(repartidores[0]);
   const yo = repartidorConfig(sel);
   const esRepartidor = !puedeCerrar;
+  const esCompu = useEsCompu();
 
   // Movimientos a mano todavía sin cerrar (de los tres motomensajeros, para el saldo de cada solapa).
   const [movimientos, setMovimientos] = useState([]);
@@ -532,8 +547,8 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
   const tx = dm ? 'text-zinc-100' : 'text-zinc-900';
   const suave = dm ? 'text-zinc-400' : 'text-zinc-500';
-  const tarjeta = `rounded-2xl border ${dm ? 'bg-[#141414] border-white/[0.07]' : 'bg-white border-zinc-200'}`;
-  const linea = `border-t ${dm ? 'border-white/[0.08]' : 'border-zinc-200'}`;
+  const tarjeta = `rounded-xl border ${dm ? 'bg-[#0A0A0A] border-white/[0.05]' : 'bg-white border-zinc-200'}`;
+  const linea = `border-t ${dm ? 'border-white/[0.06]' : 'border-zinc-200'}`;
   const botonGris = dm ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200';
 
   const saldo = Math.round(c.saldo);
@@ -562,21 +577,21 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
             {(pedido || p?.cobroEntrega?.fotos?.length > 0 || borrar || corregir || ajustar || medir) && (
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                 {pedido && (
-                  <button onClick={() => setMensajeAbierto(abierto ? null : key)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400">
+                  <button onClick={() => setMensajeAbierto(abierto ? null : key)} className={`inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400 ${esCompu ? `px-2 py-0.5 rounded-md ${dm ? 'bg-white/[0.05] hover:bg-white/[0.1]' : 'bg-zinc-100 hover:bg-zinc-200'}` : ''}`}>
                     <FileText size={13}/> {abierto ? 'Ocultar pedido' : 'Ver pedido'}
                   </button>
                 )}
                 {p?.cobroEntrega?.fotos?.length > 0 && (
-                  <button onClick={() => verComprobantes(p)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400"><ImageIcon size={13}/> Ver comprobante</button>
+                  <button onClick={() => verComprobantes(p)} className={`inline-flex items-center gap-0.5 text-[12px] font-bold text-indigo-400 ${esCompu ? `px-2 py-0.5 rounded-md ${dm ? 'bg-white/[0.05] hover:bg-white/[0.1]' : 'bg-zinc-100 hover:bg-zinc-200'}` : ''}`}><ImageIcon size={13}/> Ver comprobante</button>
                 )}
                 {corregir && (
-                  <button onClick={() => setCorrigiendo(corregir)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500"><Pencil size={12}/> Corregir pago</button>
+                  <button onClick={() => setCorrigiendo(corregir)} className={`inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500 ${esCompu ? `px-2 py-0.5 rounded-md ${dm ? 'bg-white/[0.05] hover:bg-white/[0.1]' : 'bg-zinc-100 hover:bg-zinc-200'}` : ''}`}><Pencil size={12}/> Corregir pago</button>
                 )}
                 {ajustar && (
-                  <button onClick={() => setAjustando({ v: ajustar, monto: String(Math.round(ajustar.monto)), nota: ajustar.p.motomensajeria?.ajuste?.nota || '' })} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-emerald-500"><Pencil size={12}/> Ajustar plata del viaje</button>
+                  <button onClick={() => setAjustando({ v: ajustar, monto: String(Math.round(ajustar.monto)), nota: ajustar.p.motomensajeria?.ajuste?.nota || '' })} className={`inline-flex items-center gap-0.5 text-[12px] font-bold text-emerald-500 ${esCompu ? `px-2 py-0.5 rounded-md ${dm ? 'bg-white/[0.05] hover:bg-white/[0.1]' : 'bg-zinc-100 hover:bg-zinc-200'}` : ''}`}><Pencil size={12}/> Ajustar plata del viaje</button>
                 )}
                 {medir && (
-                  <button onClick={() => medirViaje(medir)} className="inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500"><RotateCcw size={12}/> Volver a medir</button>
+                  <button onClick={() => medirViaje(medir)} className={`inline-flex items-center gap-0.5 text-[12px] font-bold text-amber-500 ${esCompu ? `px-2 py-0.5 rounded-md ${dm ? 'bg-white/[0.05] hover:bg-white/[0.1]' : 'bg-zinc-100 hover:bg-zinc-200'}` : ''}`}><RotateCcw size={12}/> Volver a medir</button>
                 )}
                 {borrar && <button onClick={borrar} title="Borrar" className="text-rose-400"><Trash2 size={13}/></button>}
               </span>
@@ -603,16 +618,16 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
   // Una parte del detalle, plegada: el título con su total, y al tocar se abre la lista.
   const plegable = (id, titulo, explicacion, totalTxt, contenido) => {
-    const abierto = detalle === id;
+    const abierto = esCompu || detalle === id;
     return (
       <div className={tarjeta}>
-        <button onClick={() => setDetalle(abierto ? null : id)} className="w-full flex items-center gap-3 p-4 text-left">
+        <button onClick={() => !esCompu && setDetalle(abierto ? null : id)} className={`w-full flex items-center gap-3 p-4 text-left ${esCompu ? 'cursor-default' : ''}`}>
           <span className="flex-1 min-w-0">
-            <span className={`block text-[15px] font-black ${tx}`}>{titulo}</span>
-            <span className={`block text-[12.5px] mt-0.5 ${suave}`}>{explicacion}</span>
+            <span className={`block text-[15px] ${esCompu ? 'font-semibold tracking-tight' : 'font-black'} ${tx}`}>{titulo}</span>
+            <span className={`block text-[12.5px] mt-0.5 ${esCompu ? 'text-zinc-500' : suave}`}>{explicacion}</span>
           </span>
-          <span className={`text-[15px] font-black tabular-nums ${tx}`}>{totalTxt}</span>
-          <ChevronDown size={18} className={`flex-shrink-0 transition-transform ${suave} ${abierto ? 'rotate-180' : ''}`}/>
+          <span className={`tabular-nums ${esCompu ? 'text-[20px] font-bold tracking-tight' : 'text-[15px] font-black'} ${tx}`}>{totalTxt}</span>
+          {!esCompu && <ChevronDown size={18} className={`flex-shrink-0 transition-transform ${suave} ${abierto ? 'rotate-180' : ''}`}/>}
         </button>
         {abierto && <div className={`px-4 pb-3 pt-1 ${linea}`}>{contenido}</div>}
       </div>
@@ -629,10 +644,277 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     </button>
   );
 
+  // Las partes de la pantalla. En el celular van una abajo de la otra; en la compu, en dos columnas
+  // (detalle e historial a la izquierda; la cuenta y el cierre a la derecha, siempre a la vista).
+  const bloqueCuenta = (<>
+            {/* 2. La cuenta, a la vista */}
+            {!hayAlgo ? (
+              <div className={`${tarjeta} p-6 text-center`}>
+                <CheckCircle2 size={34} className="mx-auto text-emerald-500"/>
+                <p className={`text-lg font-black mt-2 ${tx}`}>No hay nada para cerrar{esRepartidor ? '' : ` con ${yo.nombre}`}</p>
+                <p className={`text-[13.5px] mt-1 ${suave}`}>Cuando {esRepartidor ? 'entregues' : 'entregue'} pedidos y {esRepartidor ? 'anotes' : 'anote'} cómo pagaron, aparecen acá.</p>
+              </div>
+            ) : (
+              <div className={`rounded-2xl border p-5 ${dm ? 'bg-[#0A0A0A] border-white/[0.06]' : 'bg-white border-zinc-200'}`}>
+                <p className={`text-[13px] font-bold ${suave}`}>
+                  {c.abiertas.length} {c.abiertas.length === 1 ? 'entrega' : 'entregas'} · {[...c.dias].sort().map(d => nombreDia(d)).join(', ')}
+                </p>
+                <p className={`text-[15px] font-black mt-2 ${colorSaldo}`}>{titular}</p>
+                <p className={`text-[44px] leading-none font-bold tracking-tight tabular-nums mt-1 ${saldo === 0 ? tx : colorSaldo}`}>{formatARS(Math.abs(saldo))}</p>
+                {c.totalDolares > 0 && <p className={`text-lg font-black mt-1.5 ${tx}`}>+ {formatUSD(c.totalDolares)} en dólares <span className={`text-[13px] font-bold ${suave}`}>(aparte)</span></p>}
+
+                <div className={`mt-4 pt-3 ${linea}`}>
+                  <p className={`text-[11px] font-black uppercase tracking-widest mb-1 ${suave}`}>Cómo sale la cuenta</p>
+                  {fila('r', `${quien} cobró en mano`, formatARS(c.totalRecibido), { ayuda: 'Efectivo y transferencias a su cuenta' })}
+                  {fila('v', `Menos ${c.viajes.length === 1 ? 'el viaje' : `los ${c.viajes.length} viajes`}${c.totalGastos ? ' y gastos' : ''}`, formatARS(c.totalEnvios), { signo: '−', ayuda: 'Lo que le pagás por llevar los pedidos' })}
+                  {c.movs.filter(m => m.tipo === 'entrego').map(m => fila(m.id, 'Menos lo que ya te dio', formatARS(m.monto), { signo: '−', ayuda: [MEDIOS_PAGO_SALDO[m.medio], m.nota || fechaHora(m.fecha)].filter(Boolean).join(' · '), borrar: puedeCerrar ? () => borrarMov(m) : null }))}
+                  {c.movs.filter(m => m.tipo === 'adelanto').map(m => fila(m.id, 'Más lo que le adelantaste', formatARS(m.monto), { signo: '+', ayuda: [MEDIOS_PAGO_SALDO[m.medio], m.nota || fechaHora(m.fecha)].filter(Boolean).join(' · '), borrar: puedeCerrar ? () => borrarMov(m) : null }))}
+                  <div className={`mt-1 pt-1 ${linea}`}>
+                    {fila('s', saldo > 0 ? (esRepartidor ? 'Tenés que entregar' : 'Te tiene que dar') : saldo < 0 ? (esRepartidor ? 'Te tienen que pagar' : 'Le tenés que pagar') : 'Están a mano', formatARS(Math.abs(saldo)), { signo: '=', fuerte: true })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Lo que hay que revisar antes de cerrar */}
+            {hayAlgo && c.pendientes.length > 0 && (
+              <div className={`rounded-2xl border p-4 ${dm ? 'border-amber-500/30 bg-amber-500/[0.06]' : 'border-amber-200 bg-amber-50'}`}>
+                <p className="text-[14px] font-black text-amber-500 flex items-center gap-1.5"><AlertTriangle size={16}/> Revisá esto antes de cerrar</p>
+                {c.pendientes.map((t, i) => <p key={i} className={`text-[13.5px] mt-1 ${dm ? 'text-amber-200/90' : 'text-amber-800'}`}>• {t}</p>)}
+              </div>
+            )}
+            {hayAlgo && c.sinViaje > 0 && (
+              <p className="text-[13px] font-bold text-amber-500 flex gap-1.5 px-1"><AlertTriangle size={15} className="flex-shrink-0 mt-0.5"/> {c.sinViaje === 1 ? '1 viaje se está' : `${c.sinViaje} viajes se están`} midiendo todavía. Esperá unos segundos antes de cerrar.</p>
+            )}
+
+  </>);
+  const bloqueDetalle = (<>
+            {/* 3. El detalle, pedido por pedido (plegado) */}
+            {hayAlgo && <>
+              {!esCompu && <p className={`text-[11px] font-black uppercase tracking-widest px-1 pt-2 ${suave}`}>Detalle · tocá para ver pedido por pedido</p>}
+
+              {plegable('cobro', `💵 Lo que cobró ${esRepartidor ? 'en mano' : 'la moto'}`, esCompu ? 'Plata que quedó en manos de la moto: efectivo o transferencias a SU cuenta. Te la tiene que dar.' : 'Efectivo y lo que le transfirieron a su cuenta',
+                formatARS(c.totalRecibido), <>
+                  {recibidoPorDia.length === 0 && c.dolares.length === 0 && <p className={`text-[14px] py-1.5 ${suave}`}>No cobró nada en mano.</p>}
+                  {recibidoPorDia.map(([k, filas]) => (
+                    <div key={k}>
+                      {recibidoPorDia.length > 1 && <p className={`text-[11px] font-black uppercase tracking-widest mt-2 ${suave}`}>{nombreDia(k)}</p>}
+                      {filas.map((f, i) => fila(`${f.p.id}${i}`, lugar(f.p), formatARS(f.monto), { ayuda: comoLoRecibio(f.medioPago) + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
+                    </div>
+                  ))}
+                  {c.dolares.map((f, i) => fila(`usd${i}`, lugar(f.p), formatUSD(f.monto), { ayuda: 'en dólares (va aparte)' + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
+                </>)}
+
+              {plegable('viajes', '🛵 Viajes que le pagás', `${esCompu ? 'Se descuentan de lo que te tiene que dar. ' : ''}$1.000 por km (Google Maps), mínimo $3.000${c.totalGastos ? ' · más gastos' : ''}`,
+                formatARS(c.totalEnvios), <>
+                  {c.viajes.map(v => fila(v.p.id, lugar(v.p), formatARS(v.monto), { ayuda: `${Math.round(v.km * 10) / 10} km${v.estimado ? (errorMedir[v.p.id] ? ` · estimado, no se pudo medir (${errorMedir[v.p.id].slice(0, 90)})` : ' · estimado (midiendo de nuevo…)') : ''}${ajustado(v.p)} · cobró: ${comoPago(v.p)}${corregido(v.p)}`, pedido: v.p, corregir: puedeCerrar ? v.p : null, ajustar: puedeCerrar ? v : null, medir: puedeCerrar && v.estimado && errorMedir[v.p.id] ? v : null }))}
+                  {c.movs.filter(esExtra).map(m => fila(m.id, tituloExtra(m), formatARS(m.monto), { ayuda: m.tipo === 'viaje' ? `viaje aparte${m.km ? ` · ${Math.round(m.km * 10) / 10} km` : ''}${m.automatico ? ' · lo anotó la moto al no poder entregar' : ' · anotado a mano'}` : 'gasto anotado a mano', borrar: puedeCerrar ? () => borrarMov(m) : null }))}
+                  {puedeCerrar && (
+                    <button onClick={() => setNuevoMov({ tipo: 'viaje', monto: '', nota: '' })} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-indigo-400"><Plus size={14}/> Agregar un viaje</button>
+                  )}
+                </>)}
+
+              {c.directo.length > 0 && plegable('directo', '🏦 Entró directo a tus cuentas', esCompu ? 'Solo para controlar: esta plata ya está en tus cuentas (Alias 3 u otro medio), no entra en la cuenta con la moto.' : 'Alias 3 u otro medio. No pasa por la moto: no se suma, es para controlar',
+                formatARS(c.totalDirecto), <>
+                  {c.directo.map((f, i) => fila(`d${i}`, lugar(f.p), formatARS(f.monto), { ayuda: f.antes ? 'pagó antes del envío' : labelPago(f) + corregido(f.p), p: f.antes ? null : f.p, pedido: f.p, corregir: puedeCerrar && !f.antes ? f.p : null }))}
+                </>)}
+            </>}
+
+  </>);
+  const bloqueAcciones = (<>
+            {/* 4. Acciones */}
+            {puedeCerrar && (nuevoMov ? (
+              <div className={`${tarjeta} p-4 space-y-3`}>
+                <p className={`text-[15px] font-black ${tx}`}>¿Qué querés anotar?</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {Object.entries(MOVIMIENTOS).map(([id, m]) => (
+                    <button key={id} onClick={() => setNuevoMov(v => ({ ...v, tipo: id }))}
+                      className={`min-h-12 px-2 py-1.5 rounded-xl border text-[13px] font-bold leading-tight ${nuevoMov.tipo === id ? 'bg-indigo-500 border-transparent text-white' : (dm ? 'border-white/[0.08] text-zinc-300' : 'border-zinc-200 text-zinc-700')}`}>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <p className={`text-[12.5px] ${suave}`}>{MOVIMIENTOS[nuevoMov.tipo].ayuda}</p>
+                {!esExtra(nuevoMov) && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {Object.entries(MEDIOS_PAGO_SALDO).map(([medio, label]) => (
+                      <button key={medio} onClick={() => setNuevoMov(v => ({ ...v, medio }))}
+                        className={`h-10 rounded-xl border text-[13px] font-bold ${(nuevoMov.medio || 'efectivo') === medio ? 'bg-indigo-500 border-transparent text-white' : (dm ? 'border-white/[0.08] text-zinc-300' : 'border-zinc-200 text-zinc-700')}`}>
+                        {medio === 'efectivo' ? '💵' : '🏦'} {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input value={nuevoMov.monto} onChange={e => setNuevoMov(v => ({ ...v, monto: e.target.value.replace(/[^\d.,]/g, '') }))} inputMode="decimal" placeholder="$ Monto" autoFocus
+                    className={`w-32 h-11 px-3 rounded-xl border outline-none font-bold ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
+                  <input value={nuevoMov.nota} onChange={e => setNuevoMov(v => ({ ...v, nota: e.target.value }))} placeholder={nuevoMov.tipo === 'viaje' ? 'A dónde fue (ej: Palermo, no atendieron)' : nuevoMov.tipo === 'cargo' ? 'Ej: guía Vía Cargo' : 'Nota (opcional)'}
+                    className={`flex-1 min-w-0 h-11 px-3 rounded-xl border outline-none ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setNuevoMov(null)} className={`flex-1 h-11 rounded-xl font-bold ${botonGris}`}>Cancelar</button>
+                  <button onClick={guardarMov} className="flex-1 h-11 rounded-xl font-black text-white bg-indigo-500">Anotar</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setNuevoMov({ tipo: 'entrego', monto: '', nota: '' })}
+                className={`w-full min-h-12 py-2 rounded-xl border border-dashed text-[14px] font-bold flex items-center justify-center gap-1.5 ${dm ? 'border-white/[0.15] text-zinc-300' : 'border-zinc-300 text-zinc-600'}`}>
+                <Plus size={16}/> Anotar un viaje, un gasto, plata que ya te dio o un adelanto
+              </button>
+            ))}
+
+            {puedeCerrar && hayAlgo && (!confirmando ? (
+              <div>
+                <button onClick={() => { setConfirmando(true); setFormaPago({ efectivo: saldo ? String(Math.abs(saldo)) : '', transferencia: '' }); }}
+                  className="w-full h-14 rounded-2xl font-black text-base text-white bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] transition-all flex items-center justify-center gap-2">
+                  <CheckCircle2 size={20}/> Cerrar la caja de {yo.nombre}{dia ? ` del ${nombreDia(dia)}` : ''}
+                </button>
+                <p className={`text-[12.5px] text-center mt-1.5 ${suave}`}>
+                  {dia ? 'Cierra solo ese día; los otros días siguen abiertos.' : diasAbiertos.length > 1 ? `Cierra los ${diasAbiertos.length} días juntos. Para cerrar uno solo, elegilo arriba.` : (esCompu ? 'Queda todo en cero y se guarda en «Cierres anteriores».' : 'Queda todo en cero y se guarda abajo, en el historial.')}
+                </p>
+              </div>
+            ) : (
+              <div className={`${tarjeta} p-4`}>
+                <p className={`text-[15px] font-black ${tx}`}>
+                  ¿Cerrar la caja de {yo.nombre}{dia ? ` del ${nombreDia(dia)}` : ''}?
+                </p>
+                <p className={`text-[13px] mt-1 ${suave}`}>Se guarda el cierre y {dia ? 'ese día' : 'la caja'} vuelve a cero. {c.viajes.length} {c.viajes.length === 1 ? 'viaje queda pagado' : 'viajes quedan pagados'} (también en Inicio). Si te equivocás, lo podés borrar del historial.</p>
+                {saldo !== 0 ? (
+                  <>
+                    <p className={`text-[14px] font-bold mt-3 mb-2 ${tx}`}>
+                      {saldo > 0 ? `¿Cómo te pagó ${yo.nombre} los ${formatARS(saldo)}?` : `¿Cómo le pagaste los ${formatARS(-saldo)} a ${yo.nombre}?`}{c.totalDolares > 0 ? ` (los ${formatUSD(c.totalDolares)} van aparte)` : ''}
+                    </p>
+                    {camposPago(formaPago, setFormaPago, Math.abs(saldo))}
+                    <div className="grid grid-cols-2 gap-2 mt-3">
+                      <button onClick={() => cerrarCaja(pagosDeForma(formaPago))} disabled={cerrando || !pagosDeForma(formaPago).length} className="min-h-12 py-1.5 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-50 flex items-center justify-center gap-1.5 text-[14px] leading-tight">
+                        {cerrando ? <Loader2 size={18} className="animate-spin"/> : <CheckCircle2 size={18}/>} Cerrar y anotar pago
+                      </button>
+                      <button onClick={() => cerrarCaja([])} disabled={cerrando} className={`min-h-12 py-1.5 px-2 rounded-xl font-black disabled:opacity-60 text-[14px] leading-tight border-2 ${dm ? 'border-amber-500/40 text-amber-300' : 'border-amber-300 text-amber-700'}`}>
+                        Cerrar, {saldo > 0 ? 'me paga después' : 'le pago después'}
+                      </button>
+                    </div>
+                    <p className={`text-[12px] mt-1.5 ${suave}`}>Si te pagó una parte, poné solo esa: lo que falta queda arriba como sin pagar. Si no te pagó nada, tocá «después».</p>
+                    <button onClick={() => setConfirmando(false)} className={`w-full mt-2 h-10 rounded-xl font-bold text-[13px] ${botonGris}`}>Cancelar, todavía no cierro</button>
+                  </>
+                ) : (
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => setConfirmando(false)} className={`flex-1 h-12 rounded-xl font-bold ${botonGris}`}>Todavía no</button>
+                    <button onClick={() => cerrarCaja([])} disabled={cerrando} className="flex-1 h-12 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-60 flex items-center justify-center gap-2">
+                      {cerrando ? <Loader2 size={18} className="animate-spin"/> : <CheckCircle2 size={18}/>} Sí, cerrar
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {aviso && <p className={`text-center text-sm font-bold ${aviso.startsWith('No') ? 'text-rose-500' : 'text-emerald-500'}`}>{aviso}</p>}
+
+  </>);
+  const bloqueHistorial = (<>
+            {/* 5. Historial */}
+            {cierres.length > 0 && (
+              <div className="space-y-2 pt-4">
+                {esCompu ? <h3 className={`text-[15px] font-semibold tracking-tight px-0.5 ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>Cierres anteriores{repartidores.length > 1 ? ` · ${yo.nombre}` : ''}</h3>
+                : <p className={`text-[11px] font-black uppercase tracking-widest px-1 ${suave}`}>Historial de cierres{repartidores.length > 1 ? ` · ${yo.nombre}` : ''}</p>}
+              {esCompu && puedeCerrar && <p className="text-[13px] px-0.5 -mt-1.5 text-zinc-500">Tocá un cierre para ver el detalle, corregir un pago (lápiz) o borrarlo y volver a abrirlo.</p>}
+                {cierres.map(ci => {
+                  const s = Math.round(ci.saldo || 0);
+                  const abierto = abiertoCierre === ci.id;
+                  const n = ci.pedidos?.length || 0;
+                  const falta = faltaDeCierre(ci);
+                  return (
+                    <div key={ci.id} className={tarjeta}>
+                      <button onClick={() => setAbiertoCierre(abierto ? null : ci.id)} className="w-full flex items-center gap-3 p-3.5 text-left">
+                        <span className="flex-1 min-w-0">
+                          <span className={`block text-[14px] font-bold capitalize ${tx}`}>{diasDeCierre(ci) || fechaHora(ci.fecha)}</span>
+                          <span className={`block text-[12px] ${suave}`}>{n} {n === 1 ? 'entrega' : 'entregas'}{ci.usd ? ` · ${formatUSD(ci.usd)}` : ''}{diasDeCierre(ci) ? ` · cerrado ${fechaHora(ci.fecha)}` : ''}</span>
+                        </span>
+                        <span className="text-right">
+                          <span className={`block text-[13.5px] font-black tabular-nums ${falta > 0 ? 'text-amber-500' : s > 0 ? 'text-emerald-500' : s < 0 ? 'text-indigo-400' : suave}`}>
+                            {falta > 0 ? textoDeuda(ci) : s === 0 ? 'A mano' : s > 0 ? `${esRepartidor ? 'Entregaste' : 'Te dio'} ${formatARS(s)}` : `${esRepartidor ? 'Te pagaron' : 'Le pagaste'} ${formatARS(-s)}`}
+                          </span>
+                          {s !== 0 && <span className={`block text-[11px] font-bold ${falta > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>{falta > 0 ? '⏳ Sin pagar' : '✓ Pagado'}</span>}
+                        </span>
+                        <ChevronDown size={16} className={`flex-shrink-0 transition-transform ${suave} ${abierto ? 'rotate-180' : ''}`}/>
+                      </button>
+                      {abierto && (
+                        <div className={`px-3.5 pb-3.5 pt-2 ${linea}`}>
+                          {ci.texto ? (
+                            <pre className={`text-[12.5px] whitespace-pre-wrap font-sans leading-relaxed ${suave}`}>{ci.texto}</pre>
+                          ) : (
+                            <div className={`text-[13px] space-y-0.5 ${suave}`}>
+                              <p>Cobró: {formatARS(ci.recibido ?? ((ci.efectivo || 0) + (ci.transferidoASuCuenta || 0)))}{ci.usd ? ` · Dólares: ${formatUSD(ci.usd)}` : ''}</p>
+                              <p>Viajes: {formatARS(ci.viajes)} ({ci.cantidadViajes})</p>
+                            </div>
+                          )}
+                          {ci.pagosSaldo?.length > 0 && (
+                            <div className={`mt-2 pt-2 ${linea}`}>
+                              <p className={`text-[11px] font-black uppercase tracking-widest ${suave}`}>Pagos anotados</p>
+                              {ci.pagosSaldo.map((pg, i) => editandoPago?.ciId === ci.id && editandoPago.i === i ? (
+                                <div key={i} className={`mt-1.5 rounded-xl border p-2.5 ${dm ? 'border-amber-500/30 bg-amber-500/[0.06]' : 'border-amber-200 bg-amber-50'}`}>
+                                  <p className={`text-[12px] font-bold ${suave}`}>¿Cuánto te pagó de verdad? (anotado: {formatARS(pg.monto)}) — 0 lo borra</p>
+                                  <div className="flex gap-2 mt-1.5">
+                                    <input value={editandoPago.monto} onChange={e => setEditandoPago(x => ({ ...x, monto: e.target.value.replace(/[^\d.,]/g, '') }))} inputMode="decimal" autoFocus
+                                      className={`flex-1 min-w-0 h-10 px-3 rounded-lg border outline-none font-black tabular-nums ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
+                                    <button onClick={() => guardarPagoEditado(ci)} className="h-10 px-3 rounded-lg text-sm font-black bg-amber-500 text-white">Guardar</button>
+                                    <button onClick={() => setEditandoPago(null)} className={`h-10 px-3 rounded-lg text-sm font-bold ${botonGris}`}>Cancelar</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p key={i} className={`flex items-center gap-2 text-[13px] mt-0.5 ${tx}`}>
+                                  <span className="flex-1">{MEDIOS_PAGO_SALDO[pg.medio] ? <b>{pg.medio === 'efectivo' ? '💵' : '🏦'} {MEDIOS_PAGO_SALDO[pg.medio]} · </b> : null}{fechaHora(pg.fecha)}{pg.alCerrar ? ' (al cerrar)' : ''}{pg.montoAntes != null ? ` · corregido (era ${formatARS(pg.montoAntes)})` : ''}</span>
+                                  <b className="tabular-nums">{formatARS(pg.monto)}</b>
+                                  {puedeCerrar && <button onClick={() => setEditandoPago({ ciId: ci.id, i, monto: String(pg.monto) })} title="Corregir monto" className="text-amber-500"><Pencil size={13}/></button>}
+                                  {puedeCerrar && <button onClick={() => borrarPago(ci, i)} title="Borrar pago" className="text-rose-400"><Trash2 size={13}/></button>}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+                          {puedeCerrar && falta > 0 && formPago(ci)}
+                          {borrando === ci.id ? (
+                            <div className={`mt-3 rounded-xl border p-3 ${dm ? 'border-rose-500/30 bg-rose-500/[0.06]' : 'border-rose-200 bg-rose-50'}`}>
+                              <p className={`text-[14px] font-black ${tx}`}>¿Borrar este cierre?</p>
+                              <div className="grid sm:grid-cols-2 gap-2 mt-2.5">
+                                <button onClick={() => reabrirCierre(ci)} disabled={trabajando}
+                                  className={`rounded-xl border p-3 text-left disabled:opacity-50 ${dm ? 'border-white/[0.1] bg-[#141414]' : 'border-zinc-200 bg-white'}`}>
+                                  <span className={`flex items-center gap-1.5 text-[14px] font-black ${tx}`}><RotateCcw size={15}/> Borrar y volver a abrir</span>
+                                  <span className={`block text-[12px] mt-0.5 ${suave}`}>Sus entregas vuelven a la caja de arriba, para corregir algo y cerrarla de nuevo.</span>
+                                </button>
+                                <button onClick={() => borrarCierre(ci)} disabled={trabajando}
+                                  className={`rounded-xl border p-3 text-left disabled:opacity-50 ${dm ? 'border-white/[0.1] bg-[#141414]' : 'border-zinc-200 bg-white'}`}>
+                                  <span className="flex items-center gap-1.5 text-[14px] font-black text-rose-500"><Trash2 size={15}/> Borrar del todo</span>
+                                  <span className={`block text-[12px] mt-0.5 ${suave}`}>Desaparece del historial y sus entregas no vuelven (ej. un cierre de prueba).</span>
+                                </button>
+                              </div>
+                              <button onClick={() => setBorrando(null)} disabled={trabajando} className={`w-full mt-2 h-10 rounded-xl text-[13px] font-bold ${botonGris}`}>
+                                {trabajando ? <Loader2 size={16} className="animate-spin mx-auto"/> : 'No, dejarlo'}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex gap-2 mt-3">
+                              {ci.texto && <button onClick={() => copiar(ci.texto)} className={`h-9 px-3 rounded-lg text-sm font-bold inline-flex items-center gap-1.5 ${botonGris}`}><Copy size={14}/> Copiar</button>}
+                              {puedeCerrar && <button onClick={() => setBorrando(ci.id)} className={`h-9 px-3 rounded-lg text-sm font-bold inline-flex items-center gap-1.5 ${dm ? 'text-rose-400 bg-rose-500/[0.08]' : 'text-rose-600 bg-rose-50'}`}><Trash2 size={14}/> Borrar</button>}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+  </>);
+  // Título de cada paso (solo en la compu).
+  const pasoCompu = (n, titulo, sub) => (
+    <div className="px-0.5 pt-1 pb-0.5">
+      <h3 className={`text-[15px] font-semibold tracking-tight ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{titulo}</h3>
+      {sub && <p className="text-[13px] mt-0.5 leading-snug text-zinc-500">{sub}</p>}
+    </div>
+  );
+
   return (
-    <div className={`fixed inset-0 z-[200] flex flex-col ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
-      <div className={`border-b flex-shrink-0 ${dm ? 'bg-[#101010] border-white/[0.06]' : 'bg-white border-zinc-200'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="max-w-2xl mx-auto flex items-center gap-2 px-4 h-14">
+    <div className={`fixed inset-0 z-[200] flex flex-col ${dm ? 'bg-[#030303] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+      <div className={`border-b flex-shrink-0 ${dm ? 'bg-[#0A0A0A] border-white/[0.06]' : 'bg-white border-zinc-200'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+        <div className="max-w-2xl lg:max-w-6xl mx-auto flex items-center gap-2 px-4 lg:px-8 h-14">
           {volver}
           <p className="font-black text-lg tracking-tight flex-1 text-center sm:text-left">{esRepartidor ? 'Mi caja' : 'Cierre de caja'}</p>
           {hayAlgo ? (
@@ -644,9 +926,10 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
       </div>
 
       <div className="flex-1 overflow-y-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}>
-        <div className="max-w-2xl mx-auto px-4 py-4 space-y-3">
+        <div className="max-w-2xl lg:max-w-6xl mx-auto px-4 lg:px-8 py-4 lg:py-6 space-y-3">
 
-          {!esRepartidor && (
+          {!esRepartidor && esCompu && pasoCompu(1, 'Motos', 'Elegí una para ver su cuenta. Debajo de cada nombre, lo que está pendiente con ella.')}
+          {!esRepartidor && !esCompu && (
             <p className={`text-[13.5px] leading-snug px-1 ${suave}`}>
               Cuánta plata te tiene que dar cada moto (lo que cobró) y cuánto le tenés que pagar vos (sus viajes).
               Se arma solo con lo que anota el repartidor al tocar «Entregado».
@@ -662,11 +945,11 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                 const activo = id === sel;
                 return (
                   <button key={id} onClick={() => { setSel(id); setDiaSel(null); setConfirmando(false); setNuevoMov(null); setDetalle(null); setBorrando(null); setPagando(null); }}
-                    className={`rounded-2xl border-2 p-3 text-left transition-all ${activo
-                      ? (dm ? 'border-indigo-400/70 bg-indigo-500/[0.08]' : 'border-indigo-400 bg-white shadow-sm')
-                      : (dm ? 'border-white/[0.06] bg-[#111]' : 'border-zinc-200 bg-white/60')}`}>
-                    <span className={`flex items-center gap-1.5 text-[14px] font-black ${tx}`}><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: repartidorConfig(id).color }}/>{repartidorConfig(id).nombre}</span>
-                    <span className={`block text-[12.5px] font-bold mt-1 tabular-nums ${nada ? suave : s > 0 ? 'text-emerald-500' : s < 0 ? 'text-indigo-400' : suave}`}>
+                    className={`rounded-xl border p-3 lg:p-4 text-left transition-all ${activo
+                      ? (dm ? 'border-indigo-400/50 bg-[#0E0E14] ring-1 ring-indigo-400/30' : 'border-indigo-400 bg-white shadow-sm')
+                      : (dm ? 'border-white/[0.05] bg-[#0A0A0A] hover:bg-[#101010]' : 'border-zinc-200 bg-white/60')}`}>
+                    <span className={`flex items-center gap-1.5 ${esCompu ? `text-[13px] font-medium ${dm ? 'text-zinc-300' : 'text-zinc-600'}` : `text-[14px] font-black ${tx}`}`}><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: repartidorConfig(id).color }}/>{repartidorConfig(id).nombre}</span>
+                    <span className={`block ${esCompu ? 'text-[20px] font-bold tracking-tight mt-1.5' : 'text-[12.5px] font-bold mt-1'} tabular-nums ${nada ? suave : s > 0 ? 'text-emerald-500' : s < 0 ? 'text-indigo-400' : suave}`}>
                       {nada ? 'Nada pendiente' : s === 0 ? 'A mano' : s > 0 ? `Te da ${formatARS(s)}` : `Le pagás ${formatARS(-s)}`}
                     </span>
                     {deudaCierres(id) !== 0 && (
@@ -727,253 +1010,25 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
             </div>
           )}
 
-          {/* 2. La cuenta, a la vista */}
-          {!hayAlgo ? (
-            <div className={`${tarjeta} p-6 text-center`}>
-              <CheckCircle2 size={34} className="mx-auto text-emerald-500"/>
-              <p className={`text-lg font-black mt-2 ${tx}`}>No hay nada para cerrar{esRepartidor ? '' : ` con ${yo.nombre}`}</p>
-              <p className={`text-[13.5px] mt-1 ${suave}`}>Cuando {esRepartidor ? 'entregues' : 'entregue'} pedidos y {esRepartidor ? 'anotes' : 'anote'} cómo pagaron, aparecen acá.</p>
-            </div>
-          ) : (
-            <div className={`rounded-3xl border-2 p-5 ${dm ? 'bg-[#121212] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
-              <p className={`text-[13px] font-bold ${suave}`}>
-                {c.abiertas.length} {c.abiertas.length === 1 ? 'entrega' : 'entregas'} · {[...c.dias].sort().map(d => nombreDia(d)).join(', ')}
-              </p>
-              <p className={`text-[15px] font-black mt-2 ${colorSaldo}`}>{titular}</p>
-              <p className={`text-[44px] leading-none font-black tabular-nums mt-1 ${saldo === 0 ? tx : colorSaldo}`}>{formatARS(Math.abs(saldo))}</p>
-              {c.totalDolares > 0 && <p className={`text-lg font-black mt-1.5 ${tx}`}>+ {formatUSD(c.totalDolares)} en dólares <span className={`text-[13px] font-bold ${suave}`}>(aparte)</span></p>}
-
-              <div className={`mt-4 pt-3 ${linea}`}>
-                <p className={`text-[11px] font-black uppercase tracking-widest mb-1 ${suave}`}>Cómo sale la cuenta</p>
-                {fila('r', `${quien} cobró en mano`, formatARS(c.totalRecibido), { ayuda: 'Efectivo y transferencias a su cuenta' })}
-                {fila('v', `Menos ${c.viajes.length === 1 ? 'el viaje' : `los ${c.viajes.length} viajes`}${c.totalGastos ? ' y gastos' : ''}`, formatARS(c.totalEnvios), { signo: '−', ayuda: 'Lo que le pagás por llevar los pedidos' })}
-                {c.movs.filter(m => m.tipo === 'entrego').map(m => fila(m.id, 'Menos lo que ya te dio', formatARS(m.monto), { signo: '−', ayuda: [MEDIOS_PAGO_SALDO[m.medio], m.nota || fechaHora(m.fecha)].filter(Boolean).join(' · '), borrar: puedeCerrar ? () => borrarMov(m) : null }))}
-                {c.movs.filter(m => m.tipo === 'adelanto').map(m => fila(m.id, 'Más lo que le adelantaste', formatARS(m.monto), { signo: '+', ayuda: [MEDIOS_PAGO_SALDO[m.medio], m.nota || fechaHora(m.fecha)].filter(Boolean).join(' · '), borrar: puedeCerrar ? () => borrarMov(m) : null }))}
-                <div className={`mt-1 pt-1 ${linea}`}>
-                  {fila('s', saldo > 0 ? (esRepartidor ? 'Tenés que entregar' : 'Te tiene que dar') : saldo < 0 ? (esRepartidor ? 'Te tienen que pagar' : 'Le tenés que pagar') : 'Están a mano', formatARS(Math.abs(saldo)), { signo: '=', fuerte: true })}
-                </div>
+          {esCompu ? (
+            <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
+              <div className="space-y-3 min-w-0">
+                {hayAlgo && pasoCompu(2, 'Entregas', 'Si algo está mal, corregilo en el renglón: «Corregir pago» si la moto anotó mal cómo cobró, «Ajustar plata del viaje» si le pagás otro monto.')}
+                {bloqueDetalle}
+                {bloqueHistorial}
+              </div>
+              <div className="space-y-3 sticky top-0 max-h-[calc(100dvh-7rem)] overflow-y-auto pb-2">
+                {pasoCompu(hayAlgo ? 3 : 2, 'Cuenta', hayAlgo ? 'Se arma sola con las entregas. Cuando arreglen la plata, cerrá la caja.' : null)}
+                {bloqueCuenta}
+                {bloqueAcciones}
               </div>
             </div>
-          )}
-
-          {/* Lo que hay que revisar antes de cerrar */}
-          {hayAlgo && c.pendientes.length > 0 && (
-            <div className={`rounded-2xl border p-4 ${dm ? 'border-amber-500/30 bg-amber-500/[0.06]' : 'border-amber-200 bg-amber-50'}`}>
-              <p className="text-[14px] font-black text-amber-500 flex items-center gap-1.5"><AlertTriangle size={16}/> Revisá esto antes de cerrar</p>
-              {c.pendientes.map((t, i) => <p key={i} className={`text-[13.5px] mt-1 ${dm ? 'text-amber-200/90' : 'text-amber-800'}`}>• {t}</p>)}
-            </div>
-          )}
-          {hayAlgo && c.sinViaje > 0 && (
-            <p className="text-[13px] font-bold text-amber-500 flex gap-1.5 px-1"><AlertTriangle size={15} className="flex-shrink-0 mt-0.5"/> {c.sinViaje === 1 ? '1 viaje se está' : `${c.sinViaje} viajes se están`} midiendo todavía. Esperá unos segundos antes de cerrar.</p>
-          )}
-
-          {/* 3. El detalle, pedido por pedido (plegado) */}
-          {hayAlgo && <>
-            <p className={`text-[11px] font-black uppercase tracking-widest px-1 pt-2 ${suave}`}>Detalle · tocá para ver pedido por pedido</p>
-
-            {plegable('cobro', `💵 Lo que cobró ${esRepartidor ? 'en mano' : 'la moto'}`, 'Efectivo y lo que le transfirieron a su cuenta',
-              formatARS(c.totalRecibido), <>
-                {recibidoPorDia.length === 0 && c.dolares.length === 0 && <p className={`text-[14px] py-1.5 ${suave}`}>No cobró nada en mano.</p>}
-                {recibidoPorDia.map(([k, filas]) => (
-                  <div key={k}>
-                    {recibidoPorDia.length > 1 && <p className={`text-[11px] font-black uppercase tracking-widest mt-2 ${suave}`}>{nombreDia(k)}</p>}
-                    {filas.map((f, i) => fila(`${f.p.id}${i}`, lugar(f.p), formatARS(f.monto), { ayuda: comoLoRecibio(f.medioPago) + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
-                  </div>
-                ))}
-                {c.dolares.map((f, i) => fila(`usd${i}`, lugar(f.p), formatUSD(f.monto), { ayuda: 'en dólares (va aparte)' + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
-              </>)}
-
-            {plegable('viajes', '🛵 Viajes que le pagás', `$1.000 por km (Google Maps), mínimo $3.000${c.totalGastos ? ' · más gastos' : ''}`,
-              formatARS(c.totalEnvios), <>
-                {c.viajes.map(v => fila(v.p.id, lugar(v.p), formatARS(v.monto), { ayuda: `${Math.round(v.km * 10) / 10} km${v.estimado ? (errorMedir[v.p.id] ? ` · estimado, no se pudo medir (${errorMedir[v.p.id].slice(0, 90)})` : ' · estimado (midiendo de nuevo…)') : ''}${ajustado(v.p)} · cobró: ${comoPago(v.p)}${corregido(v.p)}`, pedido: v.p, corregir: puedeCerrar ? v.p : null, ajustar: puedeCerrar ? v : null, medir: puedeCerrar && v.estimado && errorMedir[v.p.id] ? v : null }))}
-                {c.movs.filter(esExtra).map(m => fila(m.id, tituloExtra(m), formatARS(m.monto), { ayuda: m.tipo === 'viaje' ? `viaje aparte${m.km ? ` · ${Math.round(m.km * 10) / 10} km` : ''}${m.automatico ? ' · lo anotó la moto al no poder entregar' : ' · anotado a mano'}` : 'gasto anotado a mano', borrar: puedeCerrar ? () => borrarMov(m) : null }))}
-                {puedeCerrar && (
-                  <button onClick={() => setNuevoMov({ tipo: 'viaje', monto: '', nota: '' })} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-indigo-400"><Plus size={14}/> Agregar un viaje</button>
-                )}
-              </>)}
-
-            {c.directo.length > 0 && plegable('directo', '🏦 Entró directo a tus cuentas', 'Alias 3 u otro medio. No pasa por la moto: no se suma, es para controlar',
-              formatARS(c.totalDirecto), <>
-                {c.directo.map((f, i) => fila(`d${i}`, lugar(f.p), formatARS(f.monto), { ayuda: f.antes ? 'pagó antes del envío' : labelPago(f) + corregido(f.p), p: f.antes ? null : f.p, pedido: f.p, corregir: puedeCerrar && !f.antes ? f.p : null }))}
-              </>)}
-          </>}
-
-          {/* 4. Acciones */}
-          {puedeCerrar && (nuevoMov ? (
-            <div className={`${tarjeta} p-4 space-y-3`}>
-              <p className={`text-[15px] font-black ${tx}`}>¿Qué querés anotar?</p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {Object.entries(MOVIMIENTOS).map(([id, m]) => (
-                  <button key={id} onClick={() => setNuevoMov(v => ({ ...v, tipo: id }))}
-                    className={`min-h-12 px-2 py-1.5 rounded-xl border text-[13px] font-bold leading-tight ${nuevoMov.tipo === id ? 'bg-indigo-500 border-transparent text-white' : (dm ? 'border-white/[0.08] text-zinc-300' : 'border-zinc-200 text-zinc-700')}`}>
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <p className={`text-[12.5px] ${suave}`}>{MOVIMIENTOS[nuevoMov.tipo].ayuda}</p>
-              {!esExtra(nuevoMov) && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {Object.entries(MEDIOS_PAGO_SALDO).map(([medio, label]) => (
-                    <button key={medio} onClick={() => setNuevoMov(v => ({ ...v, medio }))}
-                      className={`h-10 rounded-xl border text-[13px] font-bold ${(nuevoMov.medio || 'efectivo') === medio ? 'bg-indigo-500 border-transparent text-white' : (dm ? 'border-white/[0.08] text-zinc-300' : 'border-zinc-200 text-zinc-700')}`}>
-                      {medio === 'efectivo' ? '💵' : '🏦'} {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="flex gap-2">
-                <input value={nuevoMov.monto} onChange={e => setNuevoMov(v => ({ ...v, monto: e.target.value.replace(/[^\d.,]/g, '') }))} inputMode="decimal" placeholder="$ Monto" autoFocus
-                  className={`w-32 h-11 px-3 rounded-xl border outline-none font-bold ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
-                <input value={nuevoMov.nota} onChange={e => setNuevoMov(v => ({ ...v, nota: e.target.value }))} placeholder={nuevoMov.tipo === 'viaje' ? 'A dónde fue (ej: Palermo, no atendieron)' : nuevoMov.tipo === 'cargo' ? 'Ej: guía Vía Cargo' : 'Nota (opcional)'}
-                  className={`flex-1 min-w-0 h-11 px-3 rounded-xl border outline-none ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
-              </div>
-              <div className="flex gap-2">
-                <button onClick={() => setNuevoMov(null)} className={`flex-1 h-11 rounded-xl font-bold ${botonGris}`}>Cancelar</button>
-                <button onClick={guardarMov} className="flex-1 h-11 rounded-xl font-black text-white bg-indigo-500">Anotar</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setNuevoMov({ tipo: 'entrego', monto: '', nota: '' })}
-              className={`w-full min-h-12 py-2 rounded-xl border border-dashed text-[14px] font-bold flex items-center justify-center gap-1.5 ${dm ? 'border-white/[0.15] text-zinc-300' : 'border-zinc-300 text-zinc-600'}`}>
-              <Plus size={16}/> Anotar un viaje, un gasto, plata que ya te dio o un adelanto
-            </button>
-          ))}
-
-          {puedeCerrar && hayAlgo && (!confirmando ? (
-            <div>
-              <button onClick={() => { setConfirmando(true); setFormaPago({ efectivo: saldo ? String(Math.abs(saldo)) : '', transferencia: '' }); }}
-                className="w-full h-14 rounded-2xl font-black text-base text-white bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] transition-all flex items-center justify-center gap-2">
-                <CheckCircle2 size={20}/> Cerrar la caja de {yo.nombre}{dia ? ` del ${nombreDia(dia)}` : ''}
-              </button>
-              <p className={`text-[12.5px] text-center mt-1.5 ${suave}`}>
-                {dia ? 'Cierra solo ese día; los otros días siguen abiertos.' : diasAbiertos.length > 1 ? `Cierra los ${diasAbiertos.length} días juntos. Para cerrar uno solo, elegilo arriba.` : 'Queda todo en cero y se guarda abajo, en el historial.'}
-              </p>
-            </div>
-          ) : (
-            <div className={`${tarjeta} p-4`}>
-              <p className={`text-[15px] font-black ${tx}`}>
-                ¿Cerrar la caja de {yo.nombre}{dia ? ` del ${nombreDia(dia)}` : ''}?
-              </p>
-              <p className={`text-[13px] mt-1 ${suave}`}>Se guarda el cierre y {dia ? 'ese día' : 'la caja'} vuelve a cero. {c.viajes.length} {c.viajes.length === 1 ? 'viaje queda pagado' : 'viajes quedan pagados'} (también en Inicio). Si te equivocás, lo podés borrar del historial.</p>
-              {saldo !== 0 ? (
-                <>
-                  <p className={`text-[14px] font-bold mt-3 mb-2 ${tx}`}>
-                    {saldo > 0 ? `¿Cómo te pagó ${yo.nombre} los ${formatARS(saldo)}?` : `¿Cómo le pagaste los ${formatARS(-saldo)} a ${yo.nombre}?`}{c.totalDolares > 0 ? ` (los ${formatUSD(c.totalDolares)} van aparte)` : ''}
-                  </p>
-                  {camposPago(formaPago, setFormaPago, Math.abs(saldo))}
-                  <div className="grid grid-cols-2 gap-2 mt-3">
-                    <button onClick={() => cerrarCaja(pagosDeForma(formaPago))} disabled={cerrando || !pagosDeForma(formaPago).length} className="min-h-12 py-1.5 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-50 flex items-center justify-center gap-1.5 text-[14px] leading-tight">
-                      {cerrando ? <Loader2 size={18} className="animate-spin"/> : <CheckCircle2 size={18}/>} Cerrar y anotar pago
-                    </button>
-                    <button onClick={() => cerrarCaja([])} disabled={cerrando} className={`min-h-12 py-1.5 px-2 rounded-xl font-black disabled:opacity-60 text-[14px] leading-tight border-2 ${dm ? 'border-amber-500/40 text-amber-300' : 'border-amber-300 text-amber-700'}`}>
-                      Cerrar, {saldo > 0 ? 'me paga después' : 'le pago después'}
-                    </button>
-                  </div>
-                  <p className={`text-[12px] mt-1.5 ${suave}`}>Si te pagó una parte, poné solo esa: lo que falta queda arriba como sin pagar. Si no te pagó nada, tocá «después».</p>
-                  <button onClick={() => setConfirmando(false)} className={`w-full mt-2 h-10 rounded-xl font-bold text-[13px] ${botonGris}`}>Cancelar, todavía no cierro</button>
-                </>
-              ) : (
-                <div className="flex gap-2 mt-3">
-                  <button onClick={() => setConfirmando(false)} className={`flex-1 h-12 rounded-xl font-bold ${botonGris}`}>Todavía no</button>
-                  <button onClick={() => cerrarCaja([])} disabled={cerrando} className="flex-1 h-12 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-60 flex items-center justify-center gap-2">
-                    {cerrando ? <Loader2 size={18} className="animate-spin"/> : <CheckCircle2 size={18}/>} Sí, cerrar
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-          {aviso && <p className={`text-center text-sm font-bold ${aviso.startsWith('No') ? 'text-rose-500' : 'text-emerald-500'}`}>{aviso}</p>}
-
-          {/* 5. Historial */}
-          {cierres.length > 0 && (
-            <div className="space-y-2 pt-4">
-              <p className={`text-[11px] font-black uppercase tracking-widest px-1 ${suave}`}>Historial de cierres{repartidores.length > 1 ? ` · ${yo.nombre}` : ''}</p>
-              {cierres.map(ci => {
-                const s = Math.round(ci.saldo || 0);
-                const abierto = abiertoCierre === ci.id;
-                const n = ci.pedidos?.length || 0;
-                const falta = faltaDeCierre(ci);
-                return (
-                  <div key={ci.id} className={tarjeta}>
-                    <button onClick={() => setAbiertoCierre(abierto ? null : ci.id)} className="w-full flex items-center gap-3 p-3.5 text-left">
-                      <span className="flex-1 min-w-0">
-                        <span className={`block text-[14px] font-bold capitalize ${tx}`}>{diasDeCierre(ci) || fechaHora(ci.fecha)}</span>
-                        <span className={`block text-[12px] ${suave}`}>{n} {n === 1 ? 'entrega' : 'entregas'}{ci.usd ? ` · ${formatUSD(ci.usd)}` : ''}{diasDeCierre(ci) ? ` · cerrado ${fechaHora(ci.fecha)}` : ''}</span>
-                      </span>
-                      <span className="text-right">
-                        <span className={`block text-[13.5px] font-black tabular-nums ${falta > 0 ? 'text-amber-500' : s > 0 ? 'text-emerald-500' : s < 0 ? 'text-indigo-400' : suave}`}>
-                          {falta > 0 ? textoDeuda(ci) : s === 0 ? 'A mano' : s > 0 ? `${esRepartidor ? 'Entregaste' : 'Te dio'} ${formatARS(s)}` : `${esRepartidor ? 'Te pagaron' : 'Le pagaste'} ${formatARS(-s)}`}
-                        </span>
-                        {s !== 0 && <span className={`block text-[11px] font-bold ${falta > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>{falta > 0 ? '⏳ Sin pagar' : '✓ Pagado'}</span>}
-                      </span>
-                      <ChevronDown size={16} className={`flex-shrink-0 transition-transform ${suave} ${abierto ? 'rotate-180' : ''}`}/>
-                    </button>
-                    {abierto && (
-                      <div className={`px-3.5 pb-3.5 pt-2 ${linea}`}>
-                        {ci.texto ? (
-                          <pre className={`text-[12.5px] whitespace-pre-wrap font-sans leading-relaxed ${suave}`}>{ci.texto}</pre>
-                        ) : (
-                          <div className={`text-[13px] space-y-0.5 ${suave}`}>
-                            <p>Cobró: {formatARS(ci.recibido ?? ((ci.efectivo || 0) + (ci.transferidoASuCuenta || 0)))}{ci.usd ? ` · Dólares: ${formatUSD(ci.usd)}` : ''}</p>
-                            <p>Viajes: {formatARS(ci.viajes)} ({ci.cantidadViajes})</p>
-                          </div>
-                        )}
-                        {ci.pagosSaldo?.length > 0 && (
-                          <div className={`mt-2 pt-2 ${linea}`}>
-                            <p className={`text-[11px] font-black uppercase tracking-widest ${suave}`}>Pagos anotados</p>
-                            {ci.pagosSaldo.map((pg, i) => editandoPago?.ciId === ci.id && editandoPago.i === i ? (
-                              <div key={i} className={`mt-1.5 rounded-xl border p-2.5 ${dm ? 'border-amber-500/30 bg-amber-500/[0.06]' : 'border-amber-200 bg-amber-50'}`}>
-                                <p className={`text-[12px] font-bold ${suave}`}>¿Cuánto te pagó de verdad? (anotado: {formatARS(pg.monto)}) — 0 lo borra</p>
-                                <div className="flex gap-2 mt-1.5">
-                                  <input value={editandoPago.monto} onChange={e => setEditandoPago(x => ({ ...x, monto: e.target.value.replace(/[^\d.,]/g, '') }))} inputMode="decimal" autoFocus
-                                    className={`flex-1 min-w-0 h-10 px-3 rounded-lg border outline-none font-black tabular-nums ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
-                                  <button onClick={() => guardarPagoEditado(ci)} className="h-10 px-3 rounded-lg text-sm font-black bg-amber-500 text-white">Guardar</button>
-                                  <button onClick={() => setEditandoPago(null)} className={`h-10 px-3 rounded-lg text-sm font-bold ${botonGris}`}>Cancelar</button>
-                                </div>
-                              </div>
-                            ) : (
-                              <p key={i} className={`flex items-center gap-2 text-[13px] mt-0.5 ${tx}`}>
-                                <span className="flex-1">{MEDIOS_PAGO_SALDO[pg.medio] ? <b>{pg.medio === 'efectivo' ? '💵' : '🏦'} {MEDIOS_PAGO_SALDO[pg.medio]} · </b> : null}{fechaHora(pg.fecha)}{pg.alCerrar ? ' (al cerrar)' : ''}{pg.montoAntes != null ? ` · corregido (era ${formatARS(pg.montoAntes)})` : ''}</span>
-                                <b className="tabular-nums">{formatARS(pg.monto)}</b>
-                                {puedeCerrar && <button onClick={() => setEditandoPago({ ciId: ci.id, i, monto: String(pg.monto) })} title="Corregir monto" className="text-amber-500"><Pencil size={13}/></button>}
-                                {puedeCerrar && <button onClick={() => borrarPago(ci, i)} title="Borrar pago" className="text-rose-400"><Trash2 size={13}/></button>}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                        {puedeCerrar && falta > 0 && formPago(ci)}
-                        {borrando === ci.id ? (
-                          <div className={`mt-3 rounded-xl border p-3 ${dm ? 'border-rose-500/30 bg-rose-500/[0.06]' : 'border-rose-200 bg-rose-50'}`}>
-                            <p className={`text-[14px] font-black ${tx}`}>¿Borrar este cierre?</p>
-                            <div className="grid sm:grid-cols-2 gap-2 mt-2.5">
-                              <button onClick={() => reabrirCierre(ci)} disabled={trabajando}
-                                className={`rounded-xl border p-3 text-left disabled:opacity-50 ${dm ? 'border-white/[0.1] bg-[#141414]' : 'border-zinc-200 bg-white'}`}>
-                                <span className={`flex items-center gap-1.5 text-[14px] font-black ${tx}`}><RotateCcw size={15}/> Borrar y volver a abrir</span>
-                                <span className={`block text-[12px] mt-0.5 ${suave}`}>Sus entregas vuelven a la caja de arriba, para corregir algo y cerrarla de nuevo.</span>
-                              </button>
-                              <button onClick={() => borrarCierre(ci)} disabled={trabajando}
-                                className={`rounded-xl border p-3 text-left disabled:opacity-50 ${dm ? 'border-white/[0.1] bg-[#141414]' : 'border-zinc-200 bg-white'}`}>
-                                <span className="flex items-center gap-1.5 text-[14px] font-black text-rose-500"><Trash2 size={15}/> Borrar del todo</span>
-                                <span className={`block text-[12px] mt-0.5 ${suave}`}>Desaparece del historial y sus entregas no vuelven (ej. un cierre de prueba).</span>
-                              </button>
-                            </div>
-                            <button onClick={() => setBorrando(null)} disabled={trabajando} className={`w-full mt-2 h-10 rounded-xl text-[13px] font-bold ${botonGris}`}>
-                              {trabajando ? <Loader2 size={16} className="animate-spin mx-auto"/> : 'No, dejarlo'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex gap-2 mt-3">
-                            {ci.texto && <button onClick={() => copiar(ci.texto)} className={`h-9 px-3 rounded-lg text-sm font-bold inline-flex items-center gap-1.5 ${botonGris}`}><Copy size={14}/> Copiar</button>}
-                            {puedeCerrar && <button onClick={() => setBorrando(ci.id)} className={`h-9 px-3 rounded-lg text-sm font-bold inline-flex items-center gap-1.5 ${dm ? 'text-rose-400 bg-rose-500/[0.08]' : 'text-rose-600 bg-rose-50'}`}><Trash2 size={14}/> Borrar</button>}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          ) : (<>
+            {bloqueCuenta}
+            {bloqueDetalle}
+            {bloqueAcciones}
+            {bloqueHistorial}
+          </>)}
         </div>
       </div>
 
