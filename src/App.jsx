@@ -4747,8 +4747,16 @@ export default function App() {
             pagoEntries: fPagos,
           };
 
+          // Ventas del mes (neutral_stock con `mes`: 'YYYY-MM'): ventas de un mes sin día asignado (ej.
+          // stock que se vendió y no se anotó). Suman a facturación, unidades y costo SOLO al mirar ese
+          // mes completo o el Histórico — nunca en un día, en "últimos N días" ni en un rango a mano.
+          const esMesCompleto = !isAll && start && end && start.getDate() === 1 && start.getHours() === 0 && start.getMinutes() === 0
+            && new Date(end.getTime() + 1).getDate() === 1 && new Date(end.getTime() + 1).getMonth() !== start.getMonth()
+            && end.getMonth() === start.getMonth();
+          const mesRango = esMesCompleto ? `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}` : null;
+          const fVentasMes = neutralStockEntries.filter(n => n.mes && (isAll || n.mes === mesRango));
           // Stock neutro: no entra por día/mes. Solo suma en Histórico Completo.
-          const fNeutral = isAll ? neutralStockEntries : [];
+          const fNeutral = isAll ? neutralStockEntries.filter(n => !n.mes) : [];
           const neutralRevenue = fNeutral.reduce((acc, n) => acc + (Number(n.totalSaleRaw) || 0), 0);
           const neutralCost = fNeutral.reduce((acc, n) => acc + (Number(n.totalCostRaw) || 0), 0);
           const neutralProfit = fNeutral.reduce((acc, n) => acc + (Number(n.grossProfitRaw) || 0), 0);
@@ -4768,7 +4776,9 @@ export default function App() {
 
           const totalInvestment = fBatches.reduce((acc, b) => acc + (b.items || []).reduce((a, i) => a + ((i.costArs || 0) * (i.initialStock || 0)), 0), 0);
           const totalGlobalExpenses = fExp.reduce((acc, e) => acc + (e.amount || 0), 0);
-          const costOfSoldFiltered = fSales.reduce((acc, s) => acc + ((s.costArsAtSale || 0) * (s.quantity || 0)), 0);
+          fVentasMes.forEach(n => { totalRevenue += Number(n.totalSaleRaw) || 0; itemsSold += Number(n.quantity) || 0; });
+          const costOfSoldFiltered = fSales.reduce((acc, s) => acc + ((s.costArsAtSale || 0) * (s.quantity || 0)), 0)
+            + fVentasMes.reduce((acc, n) => acc + (Number(n.totalCostRaw) || 0), 0);
 
           // La ganancia neutra no modifica ventas diarias/mensuales, pero sí el global histórico.
           const grossProfit = (totalRevenue - costOfSoldFiltered) + neutralProfit + totalShippingProfit;
@@ -7563,9 +7573,83 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
     }
   };
 
+  // Cuánta plata hay que volver a sacar de cada cuenta al borrar estas ventas. Hasta el 12/12/2026
+  // borrar una venta devolvía el stock pero la plata quedaba sumada en la cuenta: corregir un pedido
+  // con productos de más borrando la venta en Ventas inflaba el saldo de Gastos.
+  // - Ventas de /pedidos: sale de lo que el pedido acreditó (venta.acreditado), en proporción a lo
+  //   borrado; si se borran todas las del pedido, sale todo lo acreditado (envío incluido). El pedido
+  //   se actualiza (items y acreditado) para que "Editar venta" no lo vuelva a restar.
+  // - Resto (Ventas, WhatsApp): mismo criterio con el que se acreditó cada medio de pago.
+  // No se resta lo vendido antes del último «Ajuste manual» de esa cuenta: ese saldo ya se puso a mano.
+  // Neutras, consignación, mixtos sin desglose y dólares no tocan ninguna cuenta (nunca sumaron).
+  const calcularDevolucionCuentas = async (salesToDelete) => {
+    const deltas = {};
+    const pedidoUpdates = [];
+    const BILLETERA = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
+    const ultimoAjuste = {};
+    try {
+      const snap = await getDocs(query(collection(db, 'cashFlow'), where('type', '==', 'ajuste')));
+      snap.docs.forEach(d => { const m = d.data(); if (m.account && m.date && (!ultimoAjuste[m.account] || m.date > ultimoAjuste[m.account])) ultimoAjuste[m.account] = m.date; });
+    } catch { /* sin conexión: se resta igual */ }
+    const restar = (w, monto, fecha) => {
+      if (!w || !(monto > 0)) return;
+      if (ultimoAjuste[w] && (fecha || '') <= ultimoAjuste[w]) return;
+      deltas[w] = (deltas[w] || 0) - monto;
+    };
+    const cuenta = salesToDelete.filter(s => !(s.collectionName === 'neutral_stock' || s.isNeutral || s.accountingType === 'neutral' || s.consignmentId || s.source === 'Consignación'));
+
+    // Ventas de pedidos: se agrupan por el momento en que se finalizó el pedido (sale.createdAt es
+    // el mismo que pedido.finalizadoAt).
+    const porPedido = {};
+    const sueltas = [];
+    cuenta.forEach(s => { if (s.source === 'Pedidos' && s.createdAt) (porPedido[s.createdAt] = porPedido[s.createdAt] || []).push(s); else sueltas.push(s); });
+    for (const [finalizadoAt, ventas] of Object.entries(porPedido)) {
+      let pedidoDoc = null;
+      try {
+        const snap = await getDocs(query(collection(db, 'pedidos'), where('finalizadoAt', '==', finalizadoAt)));
+        const ids = new Set(ventas.map(v => v.id));
+        pedidoDoc = snap.docs.find(d => (d.data().venta?.items || []).some(it => ids.has(it.saleId))) || null;
+      } catch { pedidoDoc = null; }
+      const producto = ventas.reduce((s, v) => s + (Number(v.totalSaleRaw) || 0), 0);
+      const venta = pedidoDoc?.data().venta;
+      const acreditado = venta?.acreditado;
+      if (!venta || !acreditado || !Object.keys(acreditado).length) {
+        // Pedido viejo sin lo acreditado guardado: solo el producto, a la cuenta de su medio de pago.
+        if (ventas[0].medioPago !== 'mixto') restar(BILLETERA[ventas[0].medioPago], producto, finalizadoAt);
+        continue;
+      }
+      const ids = new Set(ventas.map(v => v.id));
+      const quedan = (venta.items || []).filter(it => !ids.has(it.saleId));
+      const totalAcreditado = Object.values(acreditado).reduce((s, m) => s + (Number(m) || 0), 0);
+      const nuevoAcreditado = {};
+      for (const [w, m] of Object.entries(acreditado)) {
+        const sale = quedan.some(it => it.saleId) ? (totalAcreditado > 0 ? (Number(m) || 0) / totalAcreditado * producto : 0) : (Number(m) || 0);
+        const monto = Math.min(Number(m) || 0, Math.round(sale));
+        restar(w, monto, finalizadoAt);
+        nuevoAcreditado[w] = (Number(m) || 0) - monto;
+      }
+      pedidoUpdates.push({ id: pedidoDoc.id, items: quedan, acreditado: nuevoAcreditado });
+    }
+
+    // Ventas cargadas en Ventas o por WhatsApp.
+    sueltas.forEach(s => {
+      const w = BILLETERA[s.medioPago];
+      if (!w) return;
+      const producto = Number(s.totalSaleRaw) || 0;
+      const costo = Number(s.shippingCostArs ?? s.shippingCost) || 0;
+      const cobrado = Number(s.clientShippingCharge ?? s.shippingPrice ?? (costo + (Number(s.shippingProfit) || 0))) || 0;
+      const ganancia = s.shippingProfit != null ? (Number(s.shippingProfit) || 0) : cobrado - costo;
+      const monto = s.medioPago === 'efectivo' ? producto : s.medioPago === 'alias4' ? producto + cobrado : producto + Math.max(0, ganancia);
+      restar(w, monto, s.createdAt || s.date);
+    });
+    return { deltas, pedidoUpdates };
+  };
+
   const deleteSaleGroups = async (groupsToDelete, askConfirm = true) => {
     const validGroups = (groupsToDelete || []).filter(Boolean);
     if (!validGroups.length) return showToast('No hay ventas seleccionadas.', 'error');
+    const devolucion = await calcularDevolucionCuentas(validGroups.flatMap(group => group.originalSales));
+    const cuentasMsg = Object.entries(devolucion.deltas).filter(([, d]) => d).map(([w, d]) => `${accountLabel(w)} ${formatMoney(-d)}`).join(', ');
 
     const summary = validGroups.reduce((acc, group) => {
       acc.salesCount += 1;
@@ -7580,7 +7664,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
       const consignmentNote = summary.consignmentUnits > 0
         ? `\n\nOjo: ${summary.consignmentUnits} unidad(es) son pagos de consignación — al borrar, vuelven a quedar pendientes en la consignación (no se pierde el registro de a quién se le entregó).`
         : '';
-      const msg = `¿Borrar ${summary.salesCount} registro(s) seleccionado(s)?\n\nProductos/unidades: ${summary.productsCount}\nLíneas internas: ${summary.linesCount}\nTotal facturado: ${formatMoney(summary.revenue)}\n\nSe eliminarán del historial y se devolverá el stock a sus lotes cuando corresponda.${consignmentNote}`;
+      const msg = `¿Borrar ${summary.salesCount} registro(s) seleccionado(s)?\n\nProductos/unidades: ${summary.productsCount}\nLíneas internas: ${summary.linesCount}\nTotal facturado: ${formatMoney(summary.revenue)}\n\nSe eliminarán del historial y se devolverá el stock a sus lotes cuando corresponda.${cuentasMsg ? `\n\nSe resta de las cuentas: ${cuentasMsg}.` : ''}${consignmentNote}`;
       if (!window.confirm(msg)) return;
     }
 
@@ -7622,6 +7706,12 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
         }
       }
 
+      // La plata de esas ventas vuelve a salir de las cuentas, y los pedidos quedan sin esas líneas.
+      await applyWalletDeltas(devolucion.deltas);
+      for (const u of devolucion.pedidoUpdates) {
+        await updateDoc(doc(db, 'pedidos', u.id), { 'venta.items': u.items, 'venta.acreditado': u.acreditado });
+      }
+
       // Las ventas que vienen de un pago de consignación (sale.consignmentId) marcaron esas unidades
       // como "pagadas" en la consignación cuando se registró el pago. Si esa venta se borra (típicamente
       // porque el pago se anotó mal), esas unidades vuelven a quedar pendientes en la consignación en
@@ -7648,7 +7738,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
       });
 
       const consignmentMsg = summary.consignmentUnits > 0 ? ` ${summary.consignmentUnits} unidad(es) volvieron a quedar pendientes en consignación.` : '';
-      showToast(`${summary.salesCount} registro(s) borrado(s). Se devolvieron ${summary.productsCount} producto(s) al stock.${consignmentMsg}`, 'success');
+      showToast(`${summary.salesCount} registro(s) borrado(s). Se devolvieron ${summary.productsCount} producto(s) al stock.${cuentasMsg ? ` Se restó de las cuentas: ${cuentasMsg}.` : ''}${consignmentMsg}`, 'success');
     } catch (e) {
       showToast('Error al borrar ventas: ' + e.message, 'error');
     }

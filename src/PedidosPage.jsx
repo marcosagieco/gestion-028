@@ -2137,6 +2137,22 @@ export default function PedidosPage() {
   // sus unidades (3 por $170.000) deja una diferencia de redondeo que no vale marcar en rojo.
   const finalizarDiferencia = finalizarTotalEsperado != null ? finalizarTotalConEnvio - finalizarTotalEsperado : null;
   const finalizarCuadra = finalizarDiferencia == null || Math.abs(finalizarDiferencia) <= 2;
+  // Lo que la moto anotó que cobró al entregar (cierre de caja), más lo que el cliente ya había
+  // transferido antes. Si no coincide con lo que se carga, casi siempre es un pedido con productos
+  // de más o de menos: se avisa antes de guardar para no meter en Ventas y en las cuentas plata que
+  // no entró. null si no hay cobro anotado o si hubo dólares (no se pueden comparar en pesos).
+  const finalizarCobroMoto = (() => {
+    const p = finalizarTarget;
+    const cb = p?.tipoEnvio === 'moto' ? p.cobroEntrega : null;
+    if (!cb) return null;
+    if ((cb.pagos || []).some(pg => pg.medioPago === 'usd')) return null;
+    const antes = typeof p.total !== 'number' ? 0
+      : (p.medioPago === 'transferencia' && p.comprobante) ? p.total
+      : (p.medioPago === 'mitad y mitad' && p.comprobante && p.aTransferir > 0) ? p.aTransferir : 0;
+    if (cb.yaPagado) return antes > 0 ? antes : null;
+    return antes + (cb.pagos || []).reduce((s, pg) => s + (Number(pg.monto) || 0), 0);
+  })();
+  const finalizarCuadraMoto = finalizarCobroMoto == null || Math.abs(finalizarCobroMoto - finalizarTotalConEnvio) <= 2;
 
   const actualizarFinalizarPago = (uid, patch) => setFinalizarPagos(pagos => pagos.map(p => p.uid === uid ? { ...p, ...patch } : p));
   const agregarFinalizarPago = () => setFinalizarPagos(pagos => [...pagos, nuevoPago()]);
@@ -2306,6 +2322,7 @@ export default function PedidosPage() {
 
   const handleConfirmarFinalizar = async () => {
     if (!finalizarTarget || !finalizarValido || savingFinalizar) return;
+    if (!finalizarCuadraMoto && !window.confirm(`La moto anotó que cobró ${formatMoney(finalizarCobroMoto)} y estás cargando ${formatMoney(finalizarTotalConEnvio)} (${formatMoney(Math.abs(finalizarTotalConEnvio - finalizarCobroMoto))} de ${finalizarTotalConEnvio > finalizarCobroMoto ? 'más' : 'menos'}).\n\nRevisá que no sobre ni falte ningún producto. ¿Guardar igual?`)) return;
     setSavingFinalizar(true);
     try {
       // Editar venta = deshacer la venta anterior completa y cargar esta en su lugar, por el mismo
@@ -3035,6 +3052,13 @@ export default function PedidosPage() {
                     </span>
                   )}
                 </div>
+                {finalizarCobroMoto != null && (
+                  <p className={`text-xs mt-1.5 font-bold flex items-center gap-1 ${finalizarCuadraMoto ? (dm ? 'text-emerald-400' : 'text-emerald-600') : (dm ? 'text-rose-400' : 'text-rose-600')}`}>
+                    {finalizarCuadraMoto ? <CheckCircle size={13}/> : <AlertTriangle size={13}/>}
+                    La moto anotó que cobró {formatMoney(finalizarCobroMoto)}
+                    {finalizarCuadraMoto ? ': coincide' : ` · estás cargando ${formatMoney(Math.abs(finalizarTotalConEnvio - finalizarCobroMoto))} de ${finalizarTotalConEnvio > finalizarCobroMoto ? 'más' : 'menos'}. Revisá los productos.`}
+                  </p>
+                )}
                 {/* Qué llenó el sistema y qué quedó para revisar */}
                 <p className={`text-[11px] mt-1.5 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>
                   {finalizarOrigen.items === 'bot' ? 'Se completó con los datos que cargó el bot.'

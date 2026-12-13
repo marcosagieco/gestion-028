@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
+import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
 import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Trash2, RotateCcw, FileText, Pencil } from 'lucide-react';
 import CorregirCobroModal from './CorregirCobroModal';
 import { METODO_POR_ID, diaLocal, formatARS, formatUSD, labelMetodo, labelPago } from './cobro';
@@ -75,7 +75,40 @@ const faltaDeCierre = (ci) => Math.max(0, Math.abs(Math.round(ci.saldo || 0)) - 
 // Cómo se pagó el saldo de un cierre.
 const MEDIOS_PAGO_SALDO = { efectivo: 'Efectivo', transferencia: 'Transferencia' };
 const aNumero = (s) => Math.round(parseFloat(String(s || '').replace(/\./g, '').replace(',', '.')) || 0);
-const detallePagos = (pagos) => pagos.map(pg => `${MEDIOS_PAGO_SALDO[pg.medio] || 'Pago'} ${formatARS(pg.monto)}`).join(' + ');
+// Las cuentas de Gastos (settings/wallets). Desde el 12/12/2026 cada cierre mueve la plata:
+// - Los viajes y gastos de la moto (totalEnvios) salen de Efectivo: se pagan con la plata que juntó la
+//   moto, que ya había entrado a Efectivo al finalizar cada pedido, o con efectivo tuyo.
+// - Si una parte se pagó por transferencia, esa parte sale (o entra, si la moto te transfirió a vos)
+//   de la cuenta elegida en vez de Efectivo.
+// Lo que se movió queda en cierre.billeteras, para deshacerlo al borrar o reabrir el cierre. Los
+// cierres anteriores no tienen billeteras y no mueven nada.
+const CUENTAS_TRANSFERENCIA = { GALICIA: 'Galicia (Alias 1)', GALICIA_GIECO: 'Galicia Gieco (Alias 2)', MERCADO_PAGO: 'Mercado Pago (Alias 3)', CUENTA_RECAUDADORA: 'Recaudadora (Alias 4)', LEMON: 'Lemon', AHORROS: 'Ahorros' };
+// Lo que mueve cada pago por transferencia: saldo > 0 (la moto te paga) entra a la cuenta y sale del
+// efectivo que tenía la moto; saldo < 0 (le pagás vos) sale de la cuenta en vez de Efectivo.
+const deltasDePagos = (pagos, saldo, signo = 1) => {
+  const d = {};
+  const sumar = (w, m) => { d[w] = (d[w] || 0) + m * signo; };
+  (pagos || []).forEach(pg => {
+    if (pg.medio !== 'transferencia' || !pg.cuenta || !(pg.monto > 0)) return;
+    if (saldo > 0) { sumar('EFECTIVO', -pg.monto); sumar(pg.cuenta, pg.monto); }
+    else { sumar('EFECTIVO', pg.monto); sumar(pg.cuenta, -pg.monto); }
+  });
+  return d;
+};
+const juntarDeltas = (...lista) => {
+  const d = {};
+  lista.forEach(x => Object.entries(x || {}).forEach(([w, m]) => { d[w] = (d[w] || 0) + m; }));
+  Object.keys(d).forEach(w => { d[w] = Math.round(d[w]); if (!d[w]) delete d[w]; });
+  return d;
+};
+const moverCuentas = async (db, deltas) => {
+  const patch = {};
+  Object.entries(deltas || {}).forEach(([w, m]) => { if (m && Number.isFinite(m)) patch[w] = increment(m); });
+  if (Object.keys(patch).length) await setDoc(doc(db, 'settings', 'wallets'), patch, { merge: true });
+};
+const negar = (d) => Object.fromEntries(Object.entries(d || {}).map(([w, m]) => [w, -m]));
+
+const detallePagos = (pagos) => pagos.map(pg => `${MEDIOS_PAGO_SALDO[pg.medio] || 'Pago'}${pg.cuenta ? ` (${CUENTAS_TRANSFERENCIA[pg.cuenta] || pg.cuenta})` : ''} ${formatARS(pg.monto)}`).join(' + ');
 // Lo que se agrega al texto de WhatsApp del cierre cuando se paga al cerrar.
 const textoPagos = (pagos, saldo) => {
   if (!pagos.length || Math.round(saldo) === 0) return '';
@@ -299,7 +332,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
 
   // Cómo se pagó el saldo: lo que va en efectivo y lo que va por transferencia (al cerrar o después).
   const [formaPago, setFormaPago] = useState({ efectivo: '', transferencia: '' });
-  const pagosDeForma = (fp) => Object.keys(MEDIOS_PAGO_SALDO).map(medio => ({ medio, monto: aNumero(fp[medio]) })).filter(pg => pg.monto > 0);
+  const pagosDeForma = (fp) => Object.keys(MEDIOS_PAGO_SALDO).map(medio => ({ medio, monto: aNumero(fp[medio]), ...(medio === 'transferencia' && fp.cuenta ? { cuenta: fp.cuenta } : {}) })).filter(pg => pg.monto > 0);
+  // Desde el depósito, una transferencia tiene que decir de qué cuenta es (para mover ese saldo).
+  const faltaCuenta = (fp) => !esRepartidor && aNumero(fp?.transferencia) > 0 && !fp?.cuenta;
 
   // `pagos`: lo que ya se pagó del saldo al cerrar ([{ medio, monto }]). Vacío: el cierre queda
   // "sin pagar" hasta que se anote.
@@ -310,6 +345,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     try {
       const nowIso = new Date().toISOString();
       const cierreRef = doc(collection(db, 'cierresCaja'));
+      const billeteras = juntarDeltas({ EFECTIVO: -c.totalEnvios }, deltasDePagos(Math.round(c.saldo) !== 0 ? pagos : [], c.saldo));
       await aplicar([
         ...c.abiertas.map(p => {
           const v = c.viajePorId[p.id];
@@ -328,7 +364,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
         yaEntrego: c.yaEntrego, adelantado: c.adelantado, saldo: c.saldo,
         pedidos: c.abiertas.map(p => p.id), texto: texto + textoPagos(pagos, c.saldo), dia: dia || null, dias: [...c.dias].sort(),
         pagosSaldo: Math.round(c.saldo) !== 0 ? pagos.map(pg => ({ ...pg, fecha: nowIso, alCerrar: true })) : [],
+        billeteras,
       });
+      await moverCuentas(db, billeteras);
       if (c.viajes.length) {
         await setDoc(doc(db, 'settings', yo.docUltimoPago), { monto: c.totalViajes, cantidadEnvios: c.viajes.length, fecha: nowIso });
       }
@@ -364,6 +402,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
       movs.docs.forEach(d => ops.push([d.ref, { cierreId: null }]));
       await aplicar(ops);
       await deleteDoc(doc(db, 'cierresCaja', ci.id));
+      await moverCuentas(db, negar(ci.billeteras));
       setBorrando(null);
       avisar('Cierre borrado. Sus entregas volvieron a la caja de arriba.');
     } catch (e) {
@@ -376,6 +415,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     setTrabajando(true);
     try {
       await deleteDoc(doc(db, 'cierresCaja', ci.id));
+      await moverCuentas(db, negar(ci.billeteras));
       setBorrando(null);
       avisar('Cierre borrado del historial.');
     } catch (e) {
@@ -393,7 +433,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     if (!monto) return;
     try {
       const fecha = new Date().toISOString();
-      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: [...(ci.pagosSaldo || []), ...nuevos.map(pg => ({ ...pg, fecha }))] });
+      const d = ci.billeteras ? deltasDePagos(nuevos, ci.saldo) : {};
+      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: [...(ci.pagosSaldo || []), ...nuevos.map(pg => ({ ...pg, fecha }))], ...(ci.billeteras ? { billeteras: juntarDeltas(ci.billeteras, d) } : {}) });
+      await moverCuentas(db, d);
       setPagando(null);
       avisar(monto >= faltaDeCierre(ci) ? 'Listo, ese cierre quedó pagado.' : `Anotado. Faltan ${formatARS(faltaDeCierre(ci) - monto)}.`);
     } catch (e) { avisar('No se pudo anotar: ' + e.message); }
@@ -401,7 +443,11 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
   const borrarPago = async (ci, i) => {
     const pg = ci.pagosSaldo[i];
     if (!window.confirm(`¿Borrar el pago de ${formatARS(pg.monto)}?`)) return;
-    try { await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: ci.pagosSaldo.filter((_, j) => j !== i) }); }
+    try {
+      const d = ci.billeteras ? deltasDePagos([pg], ci.saldo, -1) : {};
+      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: ci.pagosSaldo.filter((_, j) => j !== i), ...(ci.billeteras ? { billeteras: juntarDeltas(ci.billeteras, d) } : {}) });
+      await moverCuentas(db, d);
+    }
     catch (e) { avisar('No se pudo borrar: ' + e.message); }
   };
   // Corregir el monto de un pago ya anotado (ej. se anotó que pagó más de lo que pagó). Queda el
@@ -415,7 +461,9 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
       ? ci.pagosSaldo.map((x, j) => j === i ? { ...x, monto, montoAntes: x.montoAntes ?? x.monto, corregidoEn: new Date().toISOString() } : x)
       : ci.pagosSaldo.filter((_, j) => j !== i);
     try {
-      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: lista });
+      const d = ci.billeteras ? juntarDeltas(deltasDePagos([pg], ci.saldo, -1), deltasDePagos(monto > 0 ? [{ ...pg, monto }] : [], ci.saldo)) : {};
+      await updateDoc(doc(db, 'cierresCaja', ci.id), { pagosSaldo: lista, ...(ci.billeteras ? { billeteras: juntarDeltas(ci.billeteras, d) } : {}) });
+      await moverCuentas(db, d);
       setEditandoPago(null);
       const falta = Math.max(0, Math.abs(Math.round(ci.saldo || 0)) - lista.reduce((s, x) => s + (x.monto || 0), 0));
       avisar(monto === pg.monto ? 'Sin cambios.' : falta > 0 ? `Corregido. Quedan ${formatARS(falta)} sin pagar.` : 'Corregido.');
@@ -439,6 +487,16 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
               className={`flex-1 min-w-0 h-11 px-3 rounded-xl border outline-none font-bold tabular-nums ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'}`} />
           </label>
         ))}
+        {!esRepartidor && aNumero(valor.transferencia) > 0 && (
+          <label className="flex items-center gap-2">
+            <span className={`w-28 text-[13px] font-bold ${faltaCuenta(valor) ? 'text-amber-500' : suave}`}>¿Qué cuenta?</span>
+            <select value={valor.cuenta || ''} onChange={e => cambiar({ ...valor, cuenta: e.target.value })}
+              className={`flex-1 min-w-0 h-11 px-3 rounded-xl border outline-none font-bold ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'} ${faltaCuenta(valor) ? 'border-amber-500/60' : ''}`}>
+              <option value="">Elegí la cuenta de la transferencia</option>
+              {Object.entries(CUENTAS_TRANSFERENCIA).map(([w, l]) => <option key={w} value={w}>{l}</option>)}
+            </select>
+          </label>
+        )}
         <p className={`text-[12.5px] font-bold ${suma === total ? 'text-emerald-500' : suma > total ? 'text-rose-500' : suave}`}>
           {suma === total ? `✓ Suma ${formatARS(suma)}, justo lo que había que pagar` : suma > total ? `Suma ${formatARS(suma)}: son ${formatARS(suma - total)} de más` : `Suma ${formatARS(suma)} de ${formatARS(total)}${suma > 0 ? ` · quedan ${formatARS(total - suma)} pendientes` : ''}`}
         </p>
@@ -451,7 +509,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
     <div className="mt-2 space-y-2">
       {camposPago(pagando, v => setPagando({ ...v, id: ci.id }), faltaDeCierre(ci))}
       <div className="flex gap-2">
-        <button onClick={() => anotarPago(ci)} disabled={!pagosDeForma(pagando).length} className="flex-1 h-10 rounded-xl font-black text-white bg-emerald-500 text-[13.5px] disabled:opacity-50">Anotar pago</button>
+        <button onClick={() => anotarPago(ci)} disabled={!pagosDeForma(pagando).length || faltaCuenta(pagando)} className="flex-1 h-10 rounded-xl font-black text-white bg-emerald-500 text-[13.5px] disabled:opacity-50">Anotar pago</button>
         <button onClick={() => setPagando(null)} className={`h-10 px-3 rounded-xl font-bold text-[13px] ${botonGris}`}>Cancelar</button>
       </div>
     </div>
@@ -778,7 +836,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                 <p className={`text-[15px] font-black ${tx}`}>
                   ¿Cerrar la caja de {yo.nombre}{dia ? ` del ${nombreDia(dia)}` : ''}?
                 </p>
-                <p className={`text-[13px] mt-1 ${suave}`}>Se guarda el cierre y {dia ? 'ese día' : 'la caja'} vuelve a cero. {c.viajes.length} {c.viajes.length === 1 ? 'viaje queda pagado' : 'viajes quedan pagados'} (también en Inicio). Si te equivocás, lo podés borrar del historial.</p>
+                <p className={`text-[13px] mt-1 ${suave}`}>Se guarda el cierre y {dia ? 'ese día' : 'la caja'} vuelve a cero. {c.viajes.length} {c.viajes.length === 1 ? 'viaje queda pagado' : 'viajes quedan pagados'} (también en Inicio). {c.totalEnvios > 0 ? `Los ${formatARS(c.totalEnvios)} de viajes y gastos salen de Efectivo en Gastos (o de la cuenta de la transferencia). ` : ''}Si te equivocás, lo podés borrar del historial y la plata vuelve.</p>
                 {saldo !== 0 ? (
                   <>
                     <p className={`text-[14px] font-bold mt-3 mb-2 ${tx}`}>
@@ -786,7 +844,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                     </p>
                     {camposPago(formaPago, setFormaPago, Math.abs(saldo))}
                     <div className="grid grid-cols-2 gap-2 mt-3">
-                      <button onClick={() => cerrarCaja(pagosDeForma(formaPago))} disabled={cerrando || !pagosDeForma(formaPago).length} className="min-h-12 py-1.5 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-50 flex items-center justify-center gap-1.5 text-[14px] leading-tight">
+                      <button onClick={() => cerrarCaja(pagosDeForma(formaPago))} disabled={cerrando || !pagosDeForma(formaPago).length || faltaCuenta(formaPago)} className="min-h-12 py-1.5 rounded-xl font-black text-white bg-emerald-500 disabled:opacity-50 flex items-center justify-center gap-1.5 text-[14px] leading-tight">
                         {cerrando ? <Loader2 size={18} className="animate-spin"/> : <CheckCircle2 size={18}/>} Cerrar y anotar pago
                       </button>
                       <button onClick={() => cerrarCaja([])} disabled={cerrando} className={`min-h-12 py-1.5 px-2 rounded-xl font-black disabled:opacity-60 text-[14px] leading-tight border-2 ${dm ? 'border-amber-500/40 text-amber-300' : 'border-amber-300 text-amber-700'}`}>
