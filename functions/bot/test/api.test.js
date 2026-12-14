@@ -717,6 +717,25 @@ async function main() {
     const doc = store[`comprobantes/${r.body.id}`];
     ok("suelto: guarda el comprobante con sus datos", r.body.guardado && doc.comprobante.numero === "185563329942" && doc.comprobante.monto === 65990 && doc.comprobante.nombre === "Celina Luque Peluffo" && doc.telefono === "5492235861032" && doc.pedidoId === null, doc);
     ok("suelto: reconoce la cuenta aunque el CVU se haya leído mal", doc.cuentaCobro === "alias3", doc.cuentaCobro);
+    // Lectura real (14/12, conv. 4826): Mercado Pago, el CVU de Tame Lake leído con dos ceros de más (24 dígitos).
+    const ian = await guardar({ url: "https://chatwoot/ian.jpg", idMensaje: 30, lectura: { esComprobante: true, edicionDetectada: false, monto: "$ 32.990",
+      numeroOperacion: "195252953746", fechaHora: "14/diciembre/2026 a las 14:42", titular: "Ian Estefano Machuca Manez", destinatario: "Tame Lake 358 Sa",
+      cbuCvu: "000051040000000000001348", alias: "", cuit: "30-71860370-2", cuentasVisibles: "000003100078802944004, 000051040000000000001348" } });
+    ok("comprobantes: CVU de Tame Lake con ceros de más (Mercado Pago) es del negocio", ian.body.cuentaDelNegocio === true && store[`comprobantes/${ian.body.id}`].cuentaCobro === "alias3", ian.body);
+    const ianInvertido = await guardar({ url: "https://chatwoot/ian-invertido.jpg", idMensaje: 31, lectura: { esComprobante: true, monto: "$ 40.990",
+      numeroOperacion: "195240216474", titular: "Tame Lake 358 Sa", destinatario: "Nicolas Gabriel Duarte Antolini", cbuCvu: "00005104000000000001348" } });
+    ok("comprobantes: ceros mal contados con origen y destino invertidos también es del negocio", store[`comprobantes/${ianInvertido.body.id}`].cuentaCobro === "alias3", ianInvertido.body);
+    const cerosSinNombre = await guardar({ url: "https://chatwoot/ceros-otro.jpg", idMensaje: 32, lectura: { esComprobante: true, monto: "$ 10.000",
+      numeroOperacion: "195240216475", titular: "Juan Perez", destinatario: "Otra Empresa SA", cbuCvu: "000051040000000000001348" } });
+    ok("comprobantes: ceros mal contados sin el titular de la cuenta no alcanza", store[`comprobantes/${cerosSinNombre.body.id}`].cuentaCobro === null, cerosSinNombre.body);
+    const otrasCifras = await guardar({ url: "https://chatwoot/cifras-otras.jpg", idMensaje: 33, lectura: { esComprobante: true, monto: "$ 10.000",
+      numeroOperacion: "195240216476", destinatario: "Tame Lake 358 Sa", cbuCvu: "000051040000000000001358" } });
+    ok("comprobantes: con el titular pero otras cifras (no solo ceros) no es del negocio", store[`comprobantes/${otrasCifras.body.id}`].cuentaCobro === null, otrasCifras.body);
+    // Los que ya se guardaron como ajenos con la regla vieja se vuelven a mirar con su descripción.
+    const { cuentaRevisada } = require("../comprobantes");
+    const viejo = { cuentaCobro: null, descripcion: "Comprobante de pago\nMonto: 32.990\nNúmero de operación: 195252953746\nFecha y hora: 14/diciembre/2026 a las 14:42\nTitular: Ian Estefano Machuca Manez\nDestinatario: Tame Lake 358 Sa\nCBU o CVU: 000051040000000000001348\nAlias visible: \nCUIT: 30-71860370-2" };
+    ok("comprobantes: uno guardado como ajeno por los ceros se recupera", cuentaRevisada(viejo) === "alias3", cuentaRevisada(viejo));
+    ok("comprobantes: uno ajeno de verdad sigue ajeno al revisarlo", cuentaRevisada({ cuentaCobro: null, descripcion: "Titular: Juan\nDestinatario: Lucio Felix Bunge\nCBU o CVU: 0000139300000018485648" }) === null);
     // Lucio, 27/11: solo valen las cuentas cargadas, por CBU/CVU o alias. Mismo nombre en otra cuenta (Belo) no.
     const belo = await guardar({ url: "https://chatwoot/belo.jpg", idMensaje: 20, lectura: { esComprobante: true, monto: "$48.990", numeroOperacion: "191976372290", titular: "Ramiro Valentin Santibanez", destinatario: "Lucio Felix Bunge", cbuCvu: "0000139300000018485648", cuit: "20-48459795-3" } });
     ok("comprobantes: «Lucio Felix Bunge» en Belo (otro CBU) no es del negocio", belo.body.guardado && belo.body.cuentaDelNegocio === false && store[`comprobantes/${belo.body.id}`].cuentaCobro === null, belo.body);
@@ -885,6 +904,14 @@ async function main() {
       const conAjena = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-4" });
       ok("comprobante bueno después de uno ajeno: carga y avisa que el ajeno no contó", conAjena.body.ok && /cuenta que no es del negocio/.test(conAjena.body.nota), conAjena.body);
       delete store["comprobantes/cw-" + hashCorto("https://chatwoot/ajeno.jpg")];
+      // 14/12: guardado como ajeno porque la lectura contó mal los ceros del CVU de Tame Lake. Al cargar el pedido
+      // se vuelve a mirar y paga la compra, sin que el cliente lo mande otra vez.
+      const malLeido = "https://chatwoot/tame-ceros.jpg";
+      guardado(malLeido, "195252953746", 29000, null);
+      store["comprobantes/cw-" + hashCorto(malLeido)].descripcion = "Comprobante de pago\nMonto: 29.000\nTitular: Ian Estefano Machuca Manez\nDestinatario: Tame Lake 358 Sa\nCBU o CVU: 000051040000000000001348\nAlias visible: \nCUIT: 30-71860370-2";
+      const recuperado = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-ceros" });
+      const dMal = store["comprobantes/cw-" + hashCorto(malLeido)];
+      ok("comprobante guardado como ajeno por los ceros: al cargar se recupera y paga el pedido", recuperado.body.ok && dMal.cuentaCobro === "alias3" && dMal.pedidoId === recuperado.body.pedidoId, { body: recuperado.body, dMal });
       // Un comprobante sin usar de antes del último pedido, o de antes de que empezara esta compra, es de
       // otra compra: no paga esta.
       store["comprobantes/cw-viejo"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "viejo-66601", monto: 29000 }, urlFuente: "https://chatwoot/viejo.jpg", createdAt: "2026-01-01T12:00:00.000Z", pedidoId: null };

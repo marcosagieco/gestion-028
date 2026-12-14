@@ -38,6 +38,12 @@ function mismoCbu(a, b) {
   return diferencias + (a.length - i) + (b.length - j) <= 1;
 }
 
+// La lectura de la imagen cuenta mal las tiras de ceros seguidos: el CVU de Tame Lake (0000510400000000001348)
+// en Mercado Pago llegó leído como 000051040000000000001348, con dos ceros de más, y se rechazaron pagos buenos
+// (14/12, conv. 57 y 4826). Sin contar cuántos ceros tiene cada tira, el número es el mismo. Como así dos cuentas
+// distintas podrían parecer iguales, este caso vale solo si además figura el titular de la cuenta.
+const sinTirasDeCeros = (n) => n.replace(/0+/g, "0");
+
 // La cuenta del negocio a la que va un comprobante, por su CBU/CVU o su alias, mirando todos los datos leídos
 // (la lectura a veces pone el CBU en otro campo o invierte origen y destino). { cuenta, conDatos }: conDatos dice
 // si se leyó algún CBU/CVU o alias; sin eso no se puede saber a qué cuenta fue.
@@ -57,10 +63,24 @@ function cuentaDelComprobante(l) {
   // Algunos bancos muestran el CBU enmascarado («****2980»): vale si terminan igual y el titular es el dueño.
   const enmascarado = [...textos.join(" ").matchAll(/[*x•·]{2,}\s*-?\s*(\d{3,6})\b/gi)].map((m) => m[1]);
   const destinatario = normalizar(String(l.destinatario || ""));
+  // Quién figura en el comprobante: la lectura a veces invierte origen y destino (Mercado Pago).
+  const nombres = normalizar([l.destinatario, l.titular].join(" "));
   const cuenta = CUENTAS.find((c) => [...numeros].some((n) => mismoCbu(n, c.cbu)))
     || CUENTAS.find((c) => c.aliasBanco && new RegExp(`(^|[^a-z0-9.])${c.aliasBanco.replace(/\./g, "\\.")}($|[^a-z0-9.])`).test(plano))
+    || CUENTAS.find((c) => nombres.includes(c.titular) && [...numeros].some((n) => sinTirasDeCeros(n) === sinTirasDeCeros(c.cbu)))
     || CUENTAS.find((c) => enmascarado.some((fin) => c.cbu.endsWith(fin)) && destinatario.includes(c.titular));
   return { cuenta: cuenta || null, conDatos: numeros.size > 0 || aliasLeido || enmascarado.length > 0 };
+}
+
+// Un comprobante guardado como «no es del negocio» con una regla vieja: se vuelve a mirar con los datos que
+// quedaron en su descripción (CBU/CVU, alias, titular, destinatario, CUIT). Así el cliente que ya lo mandó no
+// tiene que mandarlo otra vez. Devuelve el alias interno de la cuenta o null.
+function cuentaRevisada(c) {
+  if (!c || c.cuentaCobro || !c.descripcion) return null;
+  const dato = (etiqueta) => (String(c.descripcion).match(new RegExp(`^${etiqueta}: ?(.*)$`, "m")) || [])[1] || "";
+  const { cuenta } = cuentaDelComprobante({ cbuCvu: dato("CBU o CVU"), alias: dato("Alias visible"), titular: dato("Titular"),
+    destinatario: dato("Destinatario"), cuit: dato("CUIT") });
+  return cuenta ? cuenta.alias : null;
 }
 
 const idComprobante = (url) => `cw-${hashCorto(String(url).trim())}`;
@@ -147,9 +167,17 @@ async function copiarAlPedido(url, pedidoId, adicionalId = null) {
 async function comprobantesDeLaCompra(telefono, idConversacion, desde) {
   const snap = await db.collection("comprobantes").where("telefono", "==", telefono).get();
   const llegada = (c) => Math.max(Date.parse(c.createdAt || "") || 0, Date.parse(c.ultimoEnvio || "") || 0);
-  return snap.docs.map((d) => ({ ...d.data(), id: d.id }))
+  const lista = snap.docs.map((d) => ({ ...d.data(), id: d.id }))
     .filter((c) => !c.pedidoId && !c.conEquipo && String(c.idConversacion ?? "") === String(idConversacion ?? "") && llegada(c) >= desde)
     .sort((x, y) => String(x.createdAt).localeCompare(String(y.createdAt)));
+  for (const c of lista) {
+    const cuentaCobro = cuentaRevisada(c);
+    if (!cuentaCobro) continue;
+    const claveOperacion = claveDeOperacion(cuentaCobro, c.comprobante?.numero, c.comprobante?.monto);
+    Object.assign(c, { cuentaCobro, claveOperacion, destinoSinDatos: false });
+    await db.collection("comprobantes").doc(c.id).update({ cuentaCobro, claveOperacion, destinoSinDatos: false, cuentaRevisadaEn: new Date().toISOString() });
+  }
+  return lista;
 }
 
 async function vincularAlPedido(id, pedidoId) {
@@ -261,7 +289,7 @@ const agentComprobantesDeLaPausa = conClave(async (req, res) => {
     if (c.pedidoId || String(c.idConversacion ?? "") !== idConversacion || (Date.parse(c.createdAt || "") || 0) < desde) continue;
     const liberado = liberar && c.conEquipo === true;
     if (liberado) await db.collection("comprobantes").doc(d.id).update({ conEquipo: false, liberadoEn: new Date().toISOString() });
-    comprobantes.push({ id: d.id, monto: Number(c.comprobante?.monto) || null, cuentaDelNegocio: !!c.cuentaCobro, conEquipo: c.conEquipo === true && !liberado, liberado });
+    comprobantes.push({ id: d.id, monto: Number(c.comprobante?.monto) || null, cuentaDelNegocio: !!(c.cuentaCobro || cuentaRevisada(c)), conEquipo: c.conEquipo === true && !liberado, liberado });
   }
   res.json({ ok: true, comprobantes });
 });
@@ -290,5 +318,5 @@ const serveComprobante = functions.https.onRequest(async (req, res) => {
 
 module.exports = {
   TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido,
-  agentGuardarComprobante, agentComprobantesDeLaPausa, serveComprobante,
+  agentGuardarComprobante, agentComprobantesDeLaPausa, serveComprobante, cuentaRevisada,
 };
