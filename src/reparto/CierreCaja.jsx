@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, query, where, writeBatch, setDoc, updateDoc } from 'firebase/firestore';
+import { useBilleteras, nombreConAlias } from '../billeteras';
 import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Trash2, RotateCcw, FileText, Pencil } from 'lucide-react';
 import CorregirCobroModal from './CorregirCobroModal';
 import { METODO_POR_ID, diaLocal, formatARS, formatUSD, labelMetodo, labelPago } from './cobro';
@@ -82,7 +83,8 @@ const aNumero = (s) => Math.round(parseFloat(String(s || '').replace(/\./g, '').
 //   de la cuenta elegida en vez de Efectivo.
 // Lo que se movió queda en cierre.billeteras, para deshacerlo al borrar o reabrir el cierre. Los
 // cierres anteriores no tienen billeteras y no mueven nada.
-const CUENTAS_TRANSFERENCIA = { GALICIA: 'Galicia (Alias 1)', GALICIA_GIECO: 'Galicia Gieco (Alias 2)', MERCADO_PAGO: 'Mercado Pago (Alias 3)', CUENTA_RECAUDADORA: 'Recaudadora (Alias 4)', LEMON: 'Lemon', AHORROS: 'Ahorros' };
+// Cuentas a las que se puede transferir: los nombres y alias salen de Gastos (settings/billeteras).
+const CLAVES_TRANSFERENCIA = ['GALICIA', 'GALICIA_GIECO', 'MERCADO_PAGO', 'CUENTA_RECAUDADORA', 'LEMON', 'AHORROS'];
 // Lo que mueve cada pago por transferencia: saldo > 0 (la moto te paga) entra a la cuenta y sale del
 // efectivo que tenía la moto; saldo < 0 (le pagás vos) sale de la cuenta en vez de Efectivo.
 const deltasDePagos = (pagos, saldo, signo = 1) => {
@@ -108,7 +110,7 @@ const moverCuentas = async (db, deltas) => {
 };
 const negar = (d) => Object.fromEntries(Object.entries(d || {}).map(([w, m]) => [w, -m]));
 
-const detallePagos = (pagos) => pagos.map(pg => `${MEDIOS_PAGO_SALDO[pg.medio] || 'Pago'}${pg.cuenta ? ` (${CUENTAS_TRANSFERENCIA[pg.cuenta] || pg.cuenta})` : ''} ${formatARS(pg.monto)}`).join(' + ');
+const detallePagos = (pagos) => pagos.map(pg => `${MEDIOS_PAGO_SALDO[pg.medio] || 'Pago'}${pg.cuenta ? ` (${nombreConAlias(pg.cuenta)})` : ''} ${formatARS(pg.monto)}`).join(' + ');
 // Lo que se agrega al texto de WhatsApp del cierre cuando se paga al cerrar.
 const textoPagos = (pagos, saldo) => {
   if (!pagos.length || Math.round(saldo) === 0) return '';
@@ -264,6 +266,7 @@ const viajeDeEsteCierre = (m, ci) => m && m.pagado && (m.cierreId === ci.id
 // con `volverA`); en el celular del motomensajero se abre encima de su recorrido (`onClose`), solo
 // para mirar.
 export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar = false, onClose, volverA, volverLabel = 'Volver' }) {
+  useBilleteras(db);
   const [sel, setSel] = useState(repartidores[0]);
   const yo = repartidorConfig(sel);
   const esRepartidor = !puedeCerrar;
@@ -493,7 +496,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
             <select value={valor.cuenta || ''} onChange={e => cambiar({ ...valor, cuenta: e.target.value })}
               className={`flex-1 min-w-0 h-11 px-3 rounded-xl border outline-none font-bold ${dm ? 'bg-[#101010] border-white/[0.08] text-zinc-100' : 'bg-white border-zinc-200'} ${faltaCuenta(valor) ? 'border-amber-500/60' : ''}`}>
               <option value="">Elegí la cuenta de la transferencia</option>
-              {Object.entries(CUENTAS_TRANSFERENCIA).map(([w, l]) => <option key={w} value={w}>{l}</option>)}
+              {CLAVES_TRANSFERENCIA.map(w => <option key={w} value={w}>{nombreConAlias(w)}</option>)}
             </select>
           </label>
         )}

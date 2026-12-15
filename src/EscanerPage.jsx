@@ -5,6 +5,7 @@ import {
   doc, setDoc, addDoc, deleteDoc, getDoc, updateDoc,
   persistentLocalCache, persistentMultipleTabManager,
 } from 'firebase/firestore';
+import { useBilleteras, nombreBilletera } from './billeteras';
 import {
   ScanBarcode, Moon, Sun, CheckCircle, XCircle, Loader2, PackagePlus,
   PackageMinus, Pencil, Trash2, Search, X, History,
@@ -38,13 +39,7 @@ if (!db) db = getFirestore(fbApp);
 // número del negocio (ventas, ganancias, billeteras) — solo stock entrando y saliendo.
 
 const formatMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n || 0);
-const accountLabel = (acc) => {
-  if (acc === 'SIN_CUENTA') return 'Sin cuenta';
-  if (acc === 'GALICIA_GIECO') return 'Galicia Gieco';
-  if (acc === 'MERCADO_PAGO') return 'Mercado Pago';
-  if (acc === 'CUENTA_RECAUDADORA') return 'Cuenta Recaudadora';
-  return acc;
-};
+const accountLabel = (acc) => nombreBilletera(acc);
 const ACCOUNTS = ['LEMON', 'AHORROS', 'GALICIA', 'GALICIA_GIECO', 'MERCADO_PAGO', 'CUENTA_RECAUDADORA', 'EFECTIVO', 'USDT', 'USD', 'SIN_CUENTA'];
 const BATCH_CATEGORIES = ['THC', 'APPLE', 'PERFUMES', 'NICOTINA'];
 
@@ -60,6 +55,7 @@ const formatFechaCorta = (iso) => {
 };
 
 export default function EscanerPage() {
+  useBilleteras(db);
   const [dm, setDm] = useState(() => localStorage.getItem('028_dark_mode') === 'true');
   useEffect(() => { localStorage.setItem('028_dark_mode', dm); }, [dm]);
   const [tab, setTab] = useState('entrada'); // 'entrada' | 'salida' | 'codigos'

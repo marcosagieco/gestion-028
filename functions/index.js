@@ -1731,7 +1731,15 @@ async function procesarVenta(userProducto, userVariante, cantARestar, precioUnit
         const shippingProfitCalculado = (precioEnvioCliente && costoEnvioMio) ? (precioEnvioCliente - costoEnvioMio) : 0;
         const ticketIdGenerado = ticketIdManual || Date.now().toString();
         const fechaCreacionReal = new Date().toISOString();
-        const aliasWalletMap = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
+        // A qué billetera suma cada alias: se edita en Gastos y se guarda en settings/billeteras
+        // (lo mismo que usa la web, ver src/billeteras.js). Desde el 15/12/2026 el Alias 3 va a
+        // Cuenta Recaudadora y el Alias 4 a MERCADO_PAGO (que en gestión se llama «LB Finanzas»).
+        let aliasWalletMap = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'CUENTA_RECAUDADORA', alias4: 'MERCADO_PAGO' };
+        try {
+            const cfg = (await db.collection('settings').doc('billeteras').get()).data();
+            if (cfg && cfg.aliasDe) aliasWalletMap = { ...aliasWalletMap, ...cfg.aliasDe };
+        } catch (e) { console.error('No se pudo leer settings/billeteras, uso el mapeo por defecto:', e.message); }
+        aliasWalletMap.efectivo = 'EFECTIVO';
 
         let resultadoTx;
         try {

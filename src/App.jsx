@@ -28,6 +28,7 @@ import {
   onSnapshot, query, orderBy, where, getDocs, deleteField, runTransaction, increment, writeBatch,
   persistentLocalCache, persistentMultipleTabManager
 } from 'firebase/firestore';
+import { useBilleteras, nombreBilletera, billeteraDeMedio, billeteraDeMedioEn, aliasDeBilletera, guardarBilletera, NOMBRE_ALIAS, ALIASES, BILLETERAS_CON_ALIAS } from './billeteras';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -54,13 +55,8 @@ const formatMoney = (val) => new Intl.NumberFormat('es-AR', { style: 'currency',
 const formatUsd = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(val || 0);
 const formatCompact = (val) => new Intl.NumberFormat('es-AR', { notation: "compact", compactDisplay: "short", maximumFractionDigits: 1 }).format(val || 0);
 const formatPercent = (val) => new Intl.NumberFormat('es-AR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format((val || 0) / 100);
-const accountLabel = (acc) => {
-  if (acc === 'SIN_CUENTA') return 'Sin cuenta';
-  if (acc === 'GALICIA_GIECO') return 'Galicia Gieco';
-  if (acc === 'MERCADO_PAGO') return 'Mercado Pago';
-  if (acc === 'CUENTA_RECAUDADORA') return 'Cuenta Recaudadora';
-  return acc;
-};
+// Nombre de cada billetera: se edita desde Gastos y se guarda en settings/billeteras (ver billeteras.js).
+const accountLabel = (acc) => nombreBilletera(acc);
 // Cuentas en dólares (vs. el resto, que son en pesos). Se usa para detectar transferencias
 // que en realidad son una compra/venta de dólares y requieren cotización.
 const FOREIGN_ACCOUNTS = ['USD', 'USDT'];
@@ -1950,7 +1946,7 @@ const AIChat = ({ darkMode, db }) => {
           seller: { type: 'string' },
           shippingPrice: { type: 'number', description: 'Total de envío cobrado al cliente (lo que pagó el cliente por el envío).' },
           shippingCost: { type: 'number', description: 'Costo real del envío (lo que le costó al negocio mandar el pedido).' },
-          medioPago: { type: 'string', description: 'Medio de pago: alias1 (Galicia), alias2 (Galicia Gieco), alias3 (Mercado Pago), alias4 (Cuenta Recaudadora), efectivo. Si el usuario lo menciona, siempre incluirlo.' },
+          medioPago: { type: 'string', description: 'Medio de pago: alias1, alias2, alias3, alias4 o efectivo (cada alias suma a la billetera que tenga asociada en Gastos). Si el usuario lo menciona, siempre incluirlo.' },
           adCampaign: { type: 'string', description: 'Nombre de la campaña de Meta Ads de la que vino el cliente. Solo completar si isNewClient es "Nuevo - Publicidad" o "Clientes - Publicidad" y el usuario menciona de qué campaña vino.' }
         },
         required: ['date', 'batchId', 'batchName', 'itemId', 'productName', 'quantity', 'unitPrice']
@@ -2219,10 +2215,9 @@ const AIChat = ({ darkMode, db }) => {
         await updateDoc(doc(db, 'batches', batchId), { items: updItems });
         pushAction(chatId, { type: 'venta', saleId: saleRef.id, batchId, itemId, quantity: Number(quantity), previousStock: prevStock });
       }
-      const aliasWalletMap = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
       const mp = toolInput.medioPago;
-      if (mp && aliasWalletMap[mp]) {
-        const wName = aliasWalletMap[mp];
+      if (mp && billeteraDeMedio(mp)) {
+        const wName = billeteraDeMedio(mp);
         // Cuánto entra a la billetera, mismo criterio que /pedidos, Ventas y el chatbot:
         // - Cuenta Recaudadora (alias4): la venta más el envío cobrado COMPLETO — es la única
         //   billetera a la que nunca se le resta nada.
@@ -3385,6 +3380,8 @@ function EscanearCodigoModal({ darkMode, item, codigosBarra, onGuardar, onCerrar
 
 // --- APP PRINCIPAL ---
 export default function App() {
+  // Nombres y alias de las billeteras (settings/billeteras): al cambiar, se vuelve a dibujar todo.
+  useBilleteras(db);
   const [user, setUser] = useState(() => localStorage.getItem(ADMIN_AUTH_KEY) || null);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('028_dark_mode') === 'true');
   // Barra lateral retraída (solo iconos, sin texto) — se acuerda entre sesiones igual que el modo oscuro.
@@ -3674,6 +3671,22 @@ export default function App() {
   };
 
   const [editingWallet, setEditingWallet] = useState(null);
+  // Edición del nombre de una billetera y de los alias asociados: { acc, nombre, aliases: ['alias2'] }.
+  const [editingWalletMeta, setEditingWalletMeta] = useState(null);
+  const [savingWalletMeta, setSavingWalletMeta] = useState(false);
+  const handleSaveWalletMeta = async () => {
+    if (!editingWalletMeta) return;
+    setSavingWalletMeta(true);
+    try {
+      await guardarBilletera(db, editingWalletMeta.acc, { nombre: editingWalletMeta.nombre, aliases: editingWalletMeta.aliases });
+      setEditingWalletMeta(null);
+      showToast('Billetera actualizada');
+    } catch (e) {
+      showToast('No se pudo guardar: ' + (e?.message || e), 'error');
+    } finally {
+      setSavingWalletMeta(false);
+    }
+  };
   const [editingWalletValue, setEditingWalletValue] = useState('');
   // Mismo motivo que newBatchAccount: sin cuenta por defecto, para no descontar de LEMON sin
   // querer cuando nadie eligió la cuenta a mano.
@@ -7508,8 +7521,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
         //   entera a la motomensajería, no queda un peso para el negocio.
         // - Resto de los alias: producto + ganancia neta del envío (lo cobrado menos lo que costó).
         // Las ventas neutras no acreditan nada, igual que no entran en ningún otro reporte.
-        const aliasWalletMap = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
-        const wName = aliasWalletMap[saleGeneral.medioPago];
+        const wName = billeteraDeMedio(saleGeneral.medioPago);
         if (!isNeutralSale && wName && totalProductRaw > 0) {
             const wAmount = saleGeneral.medioPago === 'alias4'
                 ? totalProductRaw + shippingPriceNum
@@ -7585,7 +7597,6 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
   const calcularDevolucionCuentas = async (salesToDelete) => {
     const deltas = {};
     const pedidoUpdates = [];
-    const BILLETERA = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
     const ultimoAjuste = {};
     try {
       const snap = await getDocs(query(collection(db, 'cashFlow'), where('type', '==', 'ajuste')));
@@ -7615,7 +7626,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
       const acreditado = venta?.acreditado;
       if (!venta || !acreditado || !Object.keys(acreditado).length) {
         // Pedido viejo sin lo acreditado guardado: solo el producto, a la cuenta de su medio de pago.
-        if (ventas[0].medioPago !== 'mixto') restar(BILLETERA[ventas[0].medioPago], producto, finalizadoAt);
+        if (ventas[0].medioPago !== 'mixto') restar(billeteraDeMedioEn(ventas[0].medioPago, finalizadoAt), producto, finalizadoAt);
         continue;
       }
       const ids = new Set(ventas.map(v => v.id));
@@ -7633,7 +7644,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
 
     // Ventas cargadas en Ventas o por WhatsApp.
     sueltas.forEach(s => {
-      const w = BILLETERA[s.medioPago];
+      const w = billeteraDeMedioEn(s.medioPago, s.createdAt || s.date);
       if (!w) return;
       const producto = Number(s.totalSaleRaw) || 0;
       const costo = Number(s.shippingCostArs ?? s.shippingCost) || 0;
@@ -12273,7 +12284,6 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                   // por ticket, sin las "Neutro" que no son plata real). Cada venta expone por separado lo
                   // cobrado/costo/ganancia de envío para poder verlo al abrir la flechita, y a qué cuenta
                   // entró la plata (según el medio de pago cargado; si no tiene, va a "Sin cuenta").
-                  const medioPagoAccountMap = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
                   const incomeFeed = showIncomeHistory ? [
                     ...cashFlow.filter(m => m.type === 'ingreso').map(m => ({ ...m, kind: 'movimiento', account: m.account || 'SIN_CUENTA' })),
                     ...groupedSales
@@ -12283,7 +12293,7 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                         const shipCost = g.originalSales.reduce((s, os) => s + (os.shippingCostArs || os.shippingCost || 0), 0);
                         const shipProfit = g.originalSales.reduce((s, os) => s + (os.shippingProfit != null ? (os.shippingProfit || 0) : ((os.clientShippingCharge || 0) - (os.shippingCostArs || 0))), 0);
                         const medioPago = g.originalSales[0]?.medioPago;
-                        const account = medioPagoAccountMap[medioPago] || 'SIN_CUENTA';
+                        const account = billeteraDeMedioEn(medioPago, g.originalSales[0]?.createdAt || g.date) || 'SIN_CUENTA';
                         return { ...g, kind: 'venta', shipCost, shipProfit, shipCharge: shipCost + shipProfit, account };
                       }),
                   ].sort((a, b) => new Date(b.date) - new Date(a.date)) : [];
@@ -12356,25 +12366,91 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                         {['LEMON', 'AHORROS', 'GALICIA', 'GALICIA_GIECO', 'MERCADO_PAGO', 'CUENTA_RECAUDADORA', 'EFECTIVO', 'USDT', 'USD'].map(acc => {
                           const saldo = wallets[acc] || 0;
                           const isEditing = editingWallet === acc;
+                          const meta = editingWalletMeta?.acc === acc ? editingWalletMeta : null;
+                          const admiteAlias = BILLETERAS_CON_ALIAS.includes(acc);
+                          const aliasAsociados = aliasDeBilletera(acc);
+                          const asociadaA = acc === 'EFECTIVO' ? 'Pagos en efectivo'
+                            : aliasAsociados.length ? aliasAsociados.map(a => NOMBRE_ALIAS[a]).join(' · ')
+                            : admiteAlias ? 'Sin alias asociado' : (acc === 'USD' || acc === 'USDT') ? 'Dólares' : '';
                           return (
                             <div key={acc} className={`rounded-2xl border p-4 flex-shrink-0 w-[calc(50%-6px)] sm:w-[calc(25%-9px)] ${darkMode ? 'border-white/[0.07]' : 'bg-white border-zinc-200'}`}
                               style={{ scrollSnapAlign: 'start', ...(darkMode ? {background:'linear-gradient(145deg,#0E0E0E,#161616)'} : {}) }}>
+                              {/* A qué está asociada la billetera (qué alias suma acá). Se cambia con el lápiz. */}
+                              <div className={`text-[10px] font-semibold mb-1.5 truncate ${aliasAsociados.length ? 'text-indigo-400' : darkMode ? 'text-zinc-600' : 'text-zinc-400'}`}
+                                title="A qué está asociada esta billetera">
+                                {asociadaA || '\u00a0'}
+                              </div>
                               <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
                                   <div className={`p-1.5 rounded-lg ${saldo >= 0 ? 'bg-emerald-500/10' : 'bg-rose-500/10'}`}>
                                     <Landmark size={14} className={saldo >= 0 ? 'text-emerald-400' : 'text-rose-400'}/>
                                   </div>
-                                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500">{accountLabel(acc)}</span>
+                                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 truncate">{accountLabel(acc)}</span>
                                 </div>
-                                {!isEditing && (
-                                  <button onClick={() => { setEditingWallet(acc); setEditingWalletValue(String(saldo)); }}
+                                {!isEditing && !meta && (
+                                  <div className="flex items-center">
+                                  <button onClick={() => { setEditingWallet(null); setEditingWalletMeta({ acc, nombre: accountLabel(acc), aliases: aliasAsociados }); }}
+                                    className={`p-1 rounded-lg text-xs transition-all ${darkMode ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/5' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}
+                                    title="Cambiar nombre y alias asociado">
+                                    <Pencil size={12}/>
+                                  </button>
+                                  <button onClick={() => { setEditingWalletMeta(null); setEditingWallet(acc); setEditingWalletValue(String(saldo)); }}
                                     className={`p-1 rounded-lg text-xs transition-all ${darkMode ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/5' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}
                                     title="Editar saldo">
                                     <Settings size={13}/>
                                   </button>
+                                  </div>
                                 )}
                               </div>
-                              {isEditing ? (
+                              {meta ? (
+                                <div className="flex flex-col gap-2">
+                                  <input
+                                    value={meta.nombre}
+                                    onChange={e => setEditingWalletMeta({ ...meta, nombre: e.target.value })}
+                                    onKeyDown={e => { if (e.key === 'Enter') handleSaveWalletMeta(); if (e.key === 'Escape') setEditingWalletMeta(null); }}
+                                    autoFocus
+                                    className={`w-full px-3 py-1.5 rounded-xl text-sm font-bold border outline-none ${darkMode ? 'bg-zinc-800 border-zinc-600 text-zinc-100' : 'bg-zinc-50 border-zinc-300 text-zinc-900'}`}
+                                    placeholder="Nombre de la billetera"
+                                  />
+                                  {admiteAlias && (
+                                    <div>
+                                      <div className={`text-[10px] mb-1 ${darkMode ? 'text-zinc-500' : 'text-zinc-500'}`}>Asociada a (las ventas de ese alias suman acá):</div>
+                                      <div className="flex flex-wrap gap-1">
+                                        {ALIASES.map(a => {
+                                          const on = meta.aliases.includes(a);
+                                          return (
+                                            <button key={a} type="button"
+                                              onClick={() => setEditingWalletMeta({ ...meta, aliases: on ? meta.aliases.filter(x => x !== a) : [...meta.aliases, a] })}
+                                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all ${on ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300' : darkMode ? 'border-white/10 text-zinc-500 hover:text-zinc-300' : 'border-zinc-300 text-zinc-500 hover:text-zinc-800'}`}>
+                                              {NOMBRE_ALIAS[a]}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      {(() => {
+                                        const pasan = meta.aliases.filter(a => billeteraDeMedio(a) && billeteraDeMedio(a) !== acc);
+                                        const quedanSin = aliasAsociados.filter(a => !meta.aliases.includes(a));
+                                        return (
+                                          <>
+                                            {pasan.map(a => <div key={a} className="text-[10px] mt-1 text-amber-400">{NOMBRE_ALIAS[a]} deja de sumar a {accountLabel(billeteraDeMedio(a))}.</div>)}
+                                            {quedanSin.map(a => <div key={a} className="text-[10px] mt-1 text-rose-400">{NOMBRE_ALIAS[a]} queda sin billetera: sus ventas no van a sumar a ninguna cuenta.</div>)}
+                                          </>
+                                        );
+                                      })()}
+                                    </div>
+                                  )}
+                                  <div className="flex gap-1.5">
+                                    <button onClick={handleSaveWalletMeta} disabled={savingWalletMeta}
+                                      className="flex-1 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 transition-all disabled:opacity-50">
+                                      {savingWalletMeta ? 'Guardando…' : 'Guardar'}
+                                    </button>
+                                    <button onClick={() => setEditingWalletMeta(null)}
+                                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-all ${darkMode ? 'bg-white/5 text-zinc-400 hover:bg-white/10' : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'}`}>
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : isEditing ? (
                                 <div className="flex flex-col gap-2">
                                   <input
                                     type="number"

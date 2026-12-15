@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { initializeFirestore, getFirestore, collection, query, orderBy, onSnapshot, addDoc, updateDoc, deleteDoc, setDoc, getDoc, doc, runTransaction, deleteField, arrayUnion, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { useBilleteras, billeteraDeMedio, nombreConAlias } from './billeteras';
 import {
   ClipboardList, Plus, Clock, AlertTriangle, XCircle, CheckCircle, ChevronRight,
   ChevronDown, ChevronUp, History, Save, Moon, Sun, PartyPopper, Search, Trash2, Download,
@@ -1633,14 +1634,13 @@ const TIPOS_LINEA = [
 ];
 const esPerdida = (it) => it.tipo === 'falla' || it.tipo === 'robo';
 
-const BILLETERA_POR_MEDIO = { alias1: 'GALICIA', alias2: 'GALICIA_GIECO', alias3: 'MERCADO_PAGO', alias4: 'CUENTA_RECAUDADORA', efectivo: 'EFECTIVO' };
-const NOMBRE_BILLETERA = { GALICIA: 'Galicia (Alias 1)', GALICIA_GIECO: 'Galicia Gieco (Alias 2)', MERCADO_PAGO: 'Mercado Pago (Alias 3)', CUENTA_RECAUDADORA: 'Recaudadora (Alias 4)', EFECTIVO: 'Efectivo' };
 function acreditacionesPorBilletera({ pagos, totalProductos, envioCobrado, costoEnvio, esMoto }) {
   const gananciaEnvio = (envioCobrado && costoEnvio) ? (envioCobrado - costoEnvio) : 0;
   const totalConEnvio = totalProductos + envioCobrado;
   const out = {};
   for (const pago of pagos || []) {
-    const billetera = BILLETERA_POR_MEDIO[pago.medioPago];
+    // A qué billetera suma cada alias: se configura en Gastos (settings/billeteras).
+    const billetera = billeteraDeMedio(pago.medioPago);
     if (!billetera) continue;
     const fraccion = totalConEnvio > 0 ? pago.monto / totalConEnvio : 0;
     const parteProducto = pago.monto - envioCobrado * fraccion;
@@ -1752,6 +1752,7 @@ function FinalizadoGrupo({ titulo, icon: Icon, list, dm, expandedId, onToggleExp
 }
 
 export default function PedidosPage() {
+  useBilleteras(db);
   const [dm, setDm] = useState(() => localStorage.getItem('028_dark_mode') === 'true');
   const [pedidos, setPedidos] = useState([]);
   const [batches, setBatches] = useState([]); // stock real, solo lectura acá (se descuenta al finalizar)
@@ -3006,7 +3007,7 @@ export default function PedidosPage() {
                     ? 'ninguno, las billeteras quedan igual.'
                     : movimientoBilleteras.map((m, i) => (
                       <span key={m.billetera} className="font-semibold">
-                        {i > 0 ? ' · ' : ''}{NOMBRE_BILLETERA[m.billetera] || m.billetera} {m.delta > 0 ? '+' : '−'}{formatMoney(Math.abs(m.delta))}
+                        {i > 0 ? ' · ' : ''}{nombreConAlias(m.billetera)} {m.delta > 0 ? '+' : '−'}{formatMoney(Math.abs(m.delta))}
                       </span>
                     ))}
                 </div>
