@@ -49,8 +49,12 @@ const GENERICO_RE = /^(box|caja|combo|pack|kit)$/i;
 const TERCERO_RE = /\b(3\s*(ro|ra|er|°|º)|tercer[oa]?)\b|3\s*[°º]/;
 const enMiles = (monto) => (monto % 1000 === 0 ? `${monto / 1000} MIL` : pesos(monto));
 
+// Un renglón en mayúsculas es un nombre de modelo o de sección; uno en minúsculas, un sabor. Lo que va entre
+// paréntesis es una sigla o una nota y no cuenta: «OG Kush (OGK)» es un sabor, pero con la sigla tenía más de
+// 60% de mayúsculas, se tomaba como modelo y las Cápsulas 028 quedaban «sin stock» (Mariano, 15/12).
 function esNombre(linea) {
-  const letras = linea.match(/\p{L}/gu) || [];
+  const sinParentesis = linea.replace(/\([^)]*\)/g, " ");
+  const letras = sinParentesis.match(/\p{L}/gu)?.length >= 2 ? sinParentesis.match(/\p{L}/gu) : linea.match(/\p{L}/gu) || [];
   const mayusculas = letras.filter((c) => c !== c.toLowerCase()).length;
   return letras.length >= 2 && mayusculas / letras.length >= 0.6;
 }
@@ -259,6 +263,8 @@ function parsearStock(texto) {
   for (const cruda of String(texto || "").split("\n")) {
     const linea = cruda.trim();
     if (!linea || SEPARADOR_RE.test(linea) || /stock|lista/i.test(linea)) continue;
+    // Una nota del depósito debajo del modelo («💣 Nuevo ingreso»), no un sabor.
+    if (/^nuevos? ingresos?$|^novedad(es)?$|^reci[eé]n llegad[oa]s?$/i.test(sinEmojis(linea).trim())) continue;
     if (esNombre(linea)) {
       // Un título sin sabores seguido de otro título es de sección ("DESCARTABLES THC"), no un modelo.
       if (modelos.length && !modelos[modelos.length - 1].sabores.length) modelos.pop();

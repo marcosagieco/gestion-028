@@ -68,6 +68,20 @@ async function main() {
   const capsula = await llamar(api.agentBuscarCatalogo, { query: { consulta: "cápsulas 028" } });
   const c028 = capsula.body.resultados.find((x) => /028/.test(x.nombre));
   ok("ficha: la cápsula 028 va con un pen a rosca 510 y el bot lo confirma", c028 && c028.fichaProducto.requierePenExterno && /Rosca 510/.test(c028.fichaProducto.compatibilidadPen) && /universal/.test(c028.fichaProducto.compatibilidadPen) && /Nunca pidas fotos/.test(c028.fichaProducto.compatibilidadPen), c028);
+  // Lista real de stock THC (15/12, Mariano): «OG Kush (OGK)» tiene muchas mayúsculas por la sigla y se tomaba
+  // como un modelo; las Cápsulas 028 quedaban sin sabores y el bot decía «sin stock» con la lista mostrando que sí.
+  {
+    const { parsearStock, faltaStock, buscarEnCatalogo } = require("../catalogo");
+    const stockThc = "🔥 *STOCK THC*\n\n━━━━━━━━━━━━━━━\n\n💨 *CÁPSULAS THC*\n\n🔝🦾 *CÁPSULAS 028 1ML — PREMIUM*\n\n🌿 OG Kush (OGK)\n🍪 Girl Scout Cookies (GCS)\n🍋 Sour Tangie (ST)\n\n━━━━━━━━━━━━━━━\n\n💨 *DESCARTABLES THC*\n\n🍄 *SHOORMZ 8Ml*\n💣 Nuevo ingreso\n\n🍓🍋 Strawberry Lemonade → ⚡ Sativa\n🍊🌿 Sour Tangie → ⚡ Sativa\n";
+    const modelos = parsearStock(stockThc);
+    const c028 = modelos.find((m) => /028/.test(m.nombre));
+    ok("stock: un sabor con sigla en mayúsculas («OG Kush (OGK)») no se toma como modelo", modelos.length === 2 && c028 && c028.sabores.length === 3 && /OG Kush/.test(c028.sabores[0].texto), modelos.map((m) => [m.nombre, m.sabores.map((s) => s.texto)]));
+    ok("stock: «Nuevo ingreso» es una nota, no un sabor", !modelos.find((m) => /SHOORMZ/.test(m.nombre)).sabores.some((s) => /ingreso/i.test(s.texto)));
+    ok("stock: las Cápsulas 028 OGK y GCS tienen stock", faltaStock(stockThc, "CÁPSULAS THC CÁPSULAS 028 1ML PREMIUM", "OG Kush", 1) === null && faltaStock(stockThc, "CÁPSULAS THC CÁPSULAS 028 1ML PREMIUM", "GCS", 1) === null);
+    const op028 = { preciosThcTexto: "💨 CÁPSULAS THC\n\nCÁPSULAS 028 1ML PREMIUM\n1x $36.000\n", stockThcTexto: stockThc };
+    const hallado = buscarEnCatalogo(op028, "CÁPSULAS THC CÁPSULAS 028 1ML PREMIUM OGK GCS", { conPrecios: false }).resultados[0];
+    ok("catálogo: las Cápsulas 028 salen con sus sabores, no «sin stock»", hallado && Array.isArray(hallado.saboresConStock) && hallado.saboresConStock.length === 3, hallado);
+  }
   const { fichaDelProducto } = require("../catalogo");
   const jeeter = fichaDelProducto("CÁPSULAS JEETER 1ML", "PRECIOS_THC");
   ok("ficha: la cápsula Jeeter también es rosca 510 (caso Elías 10/12: el bot pedía fotos del pen)", jeeter?.requierePenExterno && /universal/.test(jeeter.compatibilidadPen), jeeter);
