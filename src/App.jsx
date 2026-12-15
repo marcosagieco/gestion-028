@@ -82,10 +82,10 @@ const ADMIN_AUTH_PWD = '171728';
 // vence—. En /pedidos se ve uno por uno y solo mientras el pedido sigue en pantalla; esta pestaña los
 // junta todos, mes por mes, para poder controlarlos y bajarlos sin sacar capturas.
 const CUENTA_COBRO_LABELS = {
-  alias1: 'Lucio Felix Bunge (Galicia)',
-  alias2: 'Marcos Agustin Gieco (Galicia)',
-  alias3: 'Tame Lake S.A. (financiera)',
-  alias4: 'Lucio Bunge (Cuenta Recaudadora)',
+  alias1: 'Galicia · Lucio Bunge (Alias 1)',
+  alias2: 'Galicia · Marcos Agustín Gieco (Alias 2)',
+  alias3: 'Tame Lake (Alias 3)',
+  alias4: 'LB Finanzas · Lucio Bunge (Alias 4)',
 };
 // Lo que el navegador puede mostrar con <img>. Un PDF (o una foto de iPhone en HEIC) se abre aparte.
 const COMPROBANTE_IMAGEN_WEB = ['image/jpeg', 'image/png', 'image/webp'];
@@ -3548,6 +3548,8 @@ export default function App() {
   // volver a pedirlo al cambiar de mes y volver; el botón de refrescar es el que lo vuelve a pedir.
   const [comprobantesMes, setComprobantesMes] = useState(() => toDateKey(new Date()).slice(0, 7));
   const [comprobantesDia, setComprobantesDia] = useState('todos');
+  // Filtro por la cuenta que cobró (alias1..alias4, 'sin' = sin cuenta anotada, 'todos').
+  const [comprobantesAlias, setComprobantesAlias] = useState('todos');
   const [comprobantesBusqueda, setComprobantesBusqueda] = useState('');
   const [comprobantesDelMes, setComprobantesDelMes] = useState([]);
   const [comprobantesLoading, setComprobantesLoading] = useState(false);
@@ -3853,11 +3855,12 @@ export default function App() {
     const texto = comprobantesBusqueda.trim().toLowerCase();
     return comprobantesDelMes.filter(p => {
       if (comprobantesDia !== 'todos' && (!p.createdAt || toDateKey(new Date(p.createdAt)) !== comprobantesDia)) return false;
+      if (comprobantesAlias !== 'todos' && (comprobantesAlias === 'sin' ? CUENTA_COBRO_LABELS[p.cuentaCobro] : p.cuentaCobro !== comprobantesAlias)) return false;
       if (!texto) return true;
       return [p.cliente, p.telefono, p.comprobante?.numero, p.comprobante?.nombre, p.comprobante?.monto, p.total]
         .some(v => String(v ?? '').toLowerCase().includes(texto));
     });
-  }, [comprobantesDelMes, comprobantesDia, comprobantesBusqueda]);
+  }, [comprobantesDelMes, comprobantesDia, comprobantesAlias, comprobantesBusqueda]);
 
   // Totales de lo que se está viendo: cuántos comprobantes, cuánto informaron los clientes (solo lo
   // que se pudo leer como número) y cuánto suman esos pedidos según el sistema. Si los dos totales no
@@ -13488,6 +13491,24 @@ Esto descuenta stock del lote, pero NO crea venta todavía.`)) return;
                     placeholder="Buscar por cliente, teléfono, número de comprobante o monto..."
                     className={`w-full h-11 pl-9 pr-3 rounded-xl border text-sm outline-none ${darkMode ? 'bg-[#141414] border-white/[0.07] text-zinc-100 placeholder-zinc-600' : 'bg-white border-zinc-200 text-zinc-900'}`} />
                 </div>
+
+                {/* Por alias: a qué cuenta pagó el cliente. El número es cuántos hay en el mes (o en el día elegido). */}
+                {comprobantesDelMes.length > 0 && (() => {
+                  const delDia = comprobantesDelMes.filter(p => comprobantesDia === 'todos' || (p.createdAt && toDateKey(new Date(p.createdAt)) === comprobantesDia));
+                  const cuenta = (k) => k === 'todos' ? delDia.length : k === 'sin' ? delDia.filter(p => !CUENTA_COBRO_LABELS[p.cuentaCobro]).length : delDia.filter(p => p.cuentaCobro === k).length;
+                  const opciones = [['todos', 'Todos los alias'], ...Object.entries(CUENTA_COBRO_LABELS), ['sin', 'Sin cuenta anotada']].filter(([k]) => k === 'todos' || k === comprobantesAlias || cuenta(k) > 0 || k !== 'sin');
+                  return (
+                    <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
+                      {opciones.map(([k, label]) => (
+                        <button key={k} onClick={() => setComprobantesAlias(k)}
+                          className={`flex-shrink-0 h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${comprobantesAlias === k ? 'bg-indigo-500 text-white' : (darkMode ? 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.1]' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200')}`}>
+                          {label}
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${comprobantesAlias === k ? 'bg-white/20' : (darkMode ? 'bg-white/[0.06] text-zinc-500' : 'bg-white text-zinc-500')}`}>{cuenta(k)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Días del mes que tienen comprobantes */}
                 {comprobantesDias.length > 0 && (
