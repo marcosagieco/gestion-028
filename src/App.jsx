@@ -1511,10 +1511,11 @@ const PremiumMetricCard = ({ title, value, subtitle, change, sparkline, sparklin
 // los Retiros y NO los Pagos (los pagos salen de la cuenta Ahorros, que es plata ya apartada). Lo
 // anterior a esa fecha queda con el criterio viejo (contaban los pagos, no los retiros) para no
 // cambiar los números de días y meses que ya pasaron.
-// Los retiros que son compra de mercadería (la descripción dice "compra", ej. "compra stock / thc")
+// Los retiros que son compra o pago de mercadería (la descripción dice "compra", "stock" o
+// "consignación", ej. "compra stock / thc", "pago deuda / stock fume")
 // NO cuentan: ese costo ya se descuenta como costo de lo vendido, contarlo acá lo restaría dos veces.
 const CAMBIO_PAGO_RETIRO = new Date(2026, 11, 7);
-const esCompraStock = (m) => /\bcompra/i.test(m?.description || '');
+const esCompraStock = (m) => /\bcompra|stock|consignaci/i.test(m?.description || '');
 const cuentaEnInicio = (m) => {
   if (!m?.date) return false;
   const d = new Date(m.date);
