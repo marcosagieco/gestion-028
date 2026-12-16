@@ -108,7 +108,7 @@ Winter Mint), el error pide preguntarle al cliente.
 
 ## `agentCotizarEnvio` — `{ direccion }`
 
-`{ encontrada, cubiertoMoto, monto, km, zona, admiteEfectivo }`. La moto cubre CABA y el Corredor Norte
+`{ encontrada, cubiertoMoto, monto, km, zona, admiteEfectivo }`. La moto cubre CABA (menos Villa Lugano, que va solo por Flash o correo) y el Corredor Norte
 (zona B) y se cobra por kilómetro real por calle ($1.000/km, mínimo $3.000). Con una campaña y una
 dirección de CABA suma `envioGratis: { campania, desde, lanzamientoConTransferencia, conMysteryBox }`.
 

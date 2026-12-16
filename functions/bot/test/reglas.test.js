@@ -6,7 +6,7 @@ const { importeDeTexto, coincidencia } = require("../texto");
 const { sinPrecios } = require("../catalogo");
 const { formaDePago } = require("../precios");
 const { esPedidoEnCurso } = require("../seguimiento");
-const { avisoDeHorario } = require("../salidas");
+const { avisoDeHorario, salidasMoto, diasFlash, opcionesMoto } = require("../salidas");
 
 const post = (fn, body) => llamar(fn, { method: "POST", body });
 const limpiar = (operativo = { ...LISTAS }) => { for (const k of Object.keys(store)) delete store[k]; store["settings/operativo"] = operativo; };
@@ -161,6 +161,22 @@ async function main() {
     const r = await resumen({ telefono, tipoEnvio: "uber", direccion: { texto: direccion }, items, horaSolicitada: "16:30" });
     ok("uber: el resumen sale a las 16:30 pedidas y no en la primera tanda", r.body.ok && /16:30 \(horario pedido por el cliente\)/.test(r.body.mensaje) && r.body.total === 23000 + 7500, r.body);
   });
+
+  // ── días con horario especial (fiestas, Lucio 15/12) ──
+  {
+    const op = { salidasMoto: { primera: "15:00", segunda: "17:00" }, salidaExtraMoto: { activa: true, hora: "20:00" }, diasSinDespacho: ["2027-01-01"],
+      horariosEspeciales: { "2026-12-24": { desde: "", hasta: "18:00" }, "2026-12-25": { desde: "16:00", hasta: "20:00" }, "2026-12-31": { hasta: "18:00" } } };
+    const horas = (f) => salidasMoto(op, f).map((t) => t.hora).join(",");
+    ok("horario especial: el 24 no sale la moto de la noche", horas("2026-12-24") === "15:00,17:00", horas("2026-12-24"));
+    ok("horario especial: el 25 no sale la moto de las 15", horas("2026-12-25") === "17:00,20:00", horas("2026-12-25"));
+    ok("horario especial: un día común no cambia", horas("2026-12-23") === "15:00,17:00,20:00", horas("2026-12-23"));
+    const flash = diasFlash(op, new Date("2026-12-23T15:00:00Z"), 4).map((d) => d.fecha.slice(8) + " " + d.desde + "-" + d.hasta).join(" | ");
+    ok("horario especial: el Flash del 24 termina a las 18 y el del 25 arranca a las 16", flash === "23 13:30-20:00 | 24 13:30-18:00 | 25 16:00-20:00 | 26 13:30-20:00", flash);
+    const enero = diasFlash(op, new Date("2026-12-31T15:00:00Z"), 3).map((d) => d.fecha).join(",");
+    ok("horario especial: el 1/1 no hay salidas y se pasa al 2", enero === "2026-12-31,2027-01-02", enero);
+    const motos = opcionesMoto(op, [], new Date("2026-12-31T12:00:00Z")).slice(0, 3).map((o) => o.fecha + " " + o.hora).join(" | ");
+    ok("horario especial: la moto del 31 hasta las 17 y después el 2/1", motos === "2026-12-31 15:00 | 2026-12-31 17:00 | 2027-01-02 15:00", motos);
+  }
 
   const fallas = resultados.filter((r) => !r.ok);
   for (const r of resultados) console.log(`${r.ok ? "OK  " : "FALLA"} - ${r.nombre}${r.ok ? "" : "\n        " + String(JSON.stringify(r.detalle)).slice(0, 600)}`);

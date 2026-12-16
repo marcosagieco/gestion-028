@@ -33,6 +33,9 @@ const BARRIO_A_ZONA = {
 // Solo estos componentes de Google nombran un barrio o localidad (una calle "Florida" en San
 // Nicolás no es la localidad de Florida).
 const TIPOS_DE_BARRIO = ["neighborhood", "sublocality", "sublocality_level_1", "locality", "administrative_area_level_2"];
+// Barrios de CABA a los que no va la moto: solo Flash (Uber) o correo (Lucio, 15/12: «la parte de VILLA LUGANO no se
+// pueda mandar por motomensajería, solo Uber o correo»). Sin moto tampoco hay pago al recibir.
+const BARRIOS_SIN_MOTO = new Set(["villa lugano"]);
 const NOMBRES_CABA = new Set(["ciudad autonoma de buenos aires", "caba", "capital federal"]);
 
 function haversineKm(a, b) {
@@ -104,7 +107,7 @@ async function kmPorCalle(destino) {
   }
 }
 
-// Ubica la dirección y resuelve todo lo que depende de ella. La moto cubre CABA entera y el
+// Ubica la dirección y resuelve todo lo que depende de ella. La moto cubre CABA (menos BARRIOS_SIN_MOTO) y el
 // Corredor Norte (zona B); en toda esa zona se puede pagar al recibir. null si Google no la ubica.
 async function ubicar(direccion) {
   if (!String(direccion || "").trim()) return null;
@@ -129,7 +132,7 @@ async function ubicar(direccion) {
   const kmFlash = redondo(kmCorto ?? kmRapido ?? estimado);
   return {
     lat, lng, zona, km, kmFlash, esCABA, kmExacto: kmRapido !== null || kmCorto !== null,
-    cubiertoMoto: esCABA || zona === "B",
+    cubiertoMoto: (esCABA || zona === "B") && !barrios.some((b) => BARRIOS_SIN_MOTO.has(b)),
     monto: Math.max(Math.round(km * TARIFA_POR_KM), MINIMO_ENVIO),
   };
 }

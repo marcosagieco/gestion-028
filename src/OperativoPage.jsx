@@ -101,6 +101,7 @@ export default function OperativoPage() {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
   const [nuevoDia, setNuevoDia] = useState('');
+  const [nuevoEspecial, setNuevoEspecial] = useState({ fecha: '', desde: '', hasta: '' });
   const [avisoStock, setAvisoStock] = useState('');
   // Lo que la persona está editando y todavía no guardó. Mientras tanto el escaneo de /pedidos descuenta
   // de las listas de stock (functions/stock-escaneo.js) y el documento cambia: lo que no se tocó se
@@ -156,6 +157,18 @@ export default function OperativoPage() {
     setNuevoDia('');
   };
 
+  // Días con horario especial (fiestas): ese día solo salen las motos y los Flash dentro de la franja
+  // (functions/bot/salidas.js, horarioEspecial). Los que ya pasaron no se muestran ni se guardan.
+  const horariosEspeciales = Object.fromEntries(Object.entries(form.horariosEspeciales || {}).filter(([f]) => f >= hoyBA()).sort(([a], [b]) => a.localeCompare(b)));
+  const agregarEspecial = () => {
+    const { fecha, desde, hasta } = nuevoEspecial;
+    if (!fecha || fecha < hoyBA() || (!desde && !hasta)) return;
+    if (desde && hasta && desde >= hasta) { alert('El "desde" tiene que ser antes del "hasta".'); return; }
+    set('horariosEspeciales', { ...horariosEspeciales, [fecha]: { desde, hasta } });
+    setNuevoEspecial({ fecha: '', desde: '', hasta: '' });
+  };
+  const quitarEspecial = (fecha) => { const { [fecha]: _, ...resto } = horariosEspeciales; set('horariosEspeciales', resto); };
+
   const guardar = async () => {
     const horarios = [form.salidasMoto?.primera, form.salidasMoto?.segunda];
     if (horarios.some((h) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(h || '') || h > '20:00') || horarios[0] >= horarios[1]) {
@@ -192,6 +205,7 @@ export default function OperativoPage() {
         proximaSalida: '',
         limitePorTanda: Number(form.limitePorTanda) > 0 ? Number(form.limitePorTanda) : 10,
         diasSinDespacho,
+        horariosEspeciales,
         aliasActivo: ALIASES.some((a) => a.id === form.aliasActivo) ? form.aliasActivo : 'alias1',
         preciosVapesTexto: (form.preciosVapesTexto || '').trim(),
         preciosThcTexto: (form.preciosThcTexto || '').trim(),
@@ -421,6 +435,40 @@ export default function OperativoPage() {
                     <div key={d} className={`rounded-xl border px-4 py-2 flex items-center justify-between text-sm ${dm ? 'border-white/[0.08]' : 'border-zinc-200'}`}>
                       <span className="font-bold capitalize">{fechaLinda(d)}</span>
                       <button onClick={() => set('diasSinDespacho', diasSinDespacho.filter((x) => x !== d))}
+                        className={`p-1 rounded-lg ${dm ? 'hover:bg-white/5 text-zinc-400' : 'hover:bg-zinc-100 text-zinc-500'}`} title="Quitar">
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+          </div>
+
+          {/* Dias con horario especial */}
+          <div className={`rounded-2xl border p-5 ${card}`}>
+            <label className={`block text-xs font-bold uppercase tracking-wide mb-2 ${label}`}>Dias con horario especial</label>
+            <p className={`text-[11px] mb-3 ${label}`}>Fiestas o dias con horario reducido. Ese dia el bot sigue vendiendo, pero solo ofrece las motos y los Flash que salen dentro de ese horario. Podes dejar vacio el "desde" o el "hasta". Agregalo y toca Guardar. Los dias que ya pasaron se borran solos.</p>
+            <div className="flex flex-wrap gap-2 mb-3">
+              <input type="date" value={nuevoEspecial.fecha} min={hoyBA()} onChange={(e) => setNuevoEspecial({ ...nuevoEspecial, fecha: e.target.value })}
+                className={`flex-1 min-w-[9rem] rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors ${input}`} />
+              <input type="time" value={nuevoEspecial.desde} onChange={(e) => setNuevoEspecial({ ...nuevoEspecial, desde: e.target.value })} title="Desde"
+                className={`w-28 rounded-xl border px-3 py-2.5 text-sm outline-none transition-colors ${input}`} />
+              <input type="time" value={nuevoEspecial.hasta} onChange={(e) => setNuevoEspecial({ ...nuevoEspecial, hasta: e.target.value })} title="Hasta"
+                className={`w-28 rounded-xl border px-3 py-2.5 text-sm outline-none transition-colors ${input}`} />
+              <button onClick={agregarEspecial} disabled={!nuevoEspecial.fecha || (!nuevoEspecial.desde && !nuevoEspecial.hasta)}
+                className="px-3.5 rounded-xl font-bold text-sm text-white flex items-center gap-1 disabled:opacity-50"
+                style={{ background: '#6366f1' }}>
+                <Plus size={15} /> Agregar
+              </button>
+            </div>
+            {Object.keys(horariosEspeciales).length === 0
+              ? <p className={`text-xs ${label}`}>Ninguno: todos los dias con el horario de siempre.</p>
+              : (
+                <div className="space-y-2">
+                  {Object.entries(horariosEspeciales).map(([d, h]) => (
+                    <div key={d} className={`rounded-xl border px-4 py-2 flex items-center justify-between text-sm ${dm ? 'border-white/[0.08]' : 'border-zinc-200'}`}>
+                      <span><span className="font-bold capitalize">{fechaLinda(d)}</span> {h.desde && h.hasta ? `de ${h.desde} a ${h.hasta}` : h.desde ? `desde las ${h.desde}` : `hasta las ${h.hasta}`}</span>
+                      <button onClick={() => quitarEspecial(d)}
                         className={`p-1 rounded-lg ${dm ? 'hover:bg-white/5 text-zinc-400' : 'hover:bg-zinc-100 text-zinc-500'}`} title="Quitar">
                         <X size={15} />
                       </button>

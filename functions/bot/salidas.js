@@ -59,7 +59,23 @@ const HORA_VALIDA = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h) && h <= "20:00";
 const SALIDA_DOMINGO_MOTO = "17:00";
 const esDomingo = (fecha) => fechaValida(String(fecha || "")) && new Date(`${fecha}T12:00:00-03:00`).getUTCDay() === 0;
 const salidaDomingoMoto = (op) => (HORA_VALIDA(String(op.salidaDomingoMoto || "")) ? op.salidaDomingoMoto : SALIDA_DOMINGO_MOTO);
+// Días con horario especial (fiestas: Lucio, 15/12, «24/12 hasta las 18», «25/12 de 16 a 20»): el depósito carga en
+// /operativo settings/operativo.horariosEspeciales = { "AAAA-MM-DD": { desde: "HH:mm", hasta: "HH:mm" } } (uno de los
+// dos puede quedar vacío). Ese día solo salen las motos y los Flash dentro de esa franja; el bot sigue vendiendo.
+function horarioEspecial(op, fecha) {
+  const h = (op.horariosEspeciales || {})[fecha];
+  if (!h || typeof h !== "object") return null;
+  const desde = minutosDe(h.desde);
+  const hasta = minutosDe(h.hasta);
+  if (desde === null && hasta === null) return null;
+  return { desde: desde ?? 0, hasta: hasta ?? 24 * 60 };
+}
 function salidasMoto(op, fecha) {
+  const especial = horarioEspecial(op, fecha);
+  const todas = salidasMotoDelDia(op, fecha);
+  return especial ? todas.filter((t) => minutosDe(t.hora) >= especial.desde && minutosDe(t.hora) <= especial.hasta) : todas;
+}
+function salidasMotoDelDia(op, fecha) {
   const salidas = SALIDAS_MOTO.map((t) => ({ ...t, hora: op.salidasMoto?.[t.id] ?? t.hora }));
   if (salidas.some((t) => !HORA_VALIDA(t.hora)) || salidas[0].hora >= salidas[1].hora) {
     throw new Error("Las dos salidas de moto deben ser HH:mm, distintas, ordenadas y hasta las 20:00");
@@ -117,6 +133,16 @@ function horarioUber(dia, fecha, horarios = {}) {
   return { inicio, fin };
 }
 
+// El horario del Flash de una fecha, recortado a la franja del día si tiene horario especial. null: ese día no hay Flash.
+function horarioFlash(op, dia, fecha) {
+  const h = horarioUber(dia, fecha, op.horariosUberPorFecha || {});
+  const especial = horarioEspecial(op, fecha);
+  if (!h || !especial) return h;
+  const inicio = Math.max(h.inicio, especial.desde);
+  const fin = Math.min(h.fin, especial.hasta);
+  return inicio <= fin ? { inicio, fin } : null;
+}
+
 // Los pedidos de moto y Uber "para armar" (pendientes) ocupan las tandas; los armados ya salieron.
 // Ante un error se cuenta la cola vacía: nunca se frena una venta por esto.
 async function pedidosEnCola() {
@@ -137,7 +163,7 @@ function salidaUber(op, enCola, ahora = new Date()) {
   for (let n = 0; n <= 14; n++) {
     const d = horaBuenosAires(new Date(ahora.getTime() + n * 86400000));
     if (sinDespacho.includes(d.fecha) || (n === 0 && op.situacion === "solo_manana")) continue;
-    const h = horarioUber(d.dia, d.fecha, op.horariosUberPorFecha || {});
+    const h = horarioFlash(op, d.dia, d.fecha);
     const tandas = [];
     if (h) for (let m = h.inicio; m <= h.fin; m += CADA_TANDA_UBER) tandas.push(m);
     const opciones = tandas.filter((m) => n > 0 || (actual.minutos < CORTE_DESPACHO && m >= actual.minutos));
@@ -158,7 +184,7 @@ function diasFlash(op, ahora = new Date(), cuantos = 4) {
   for (let n = 0; n < cuantos; n++) {
     const d = horaBuenosAires(new Date(ahora.getTime() + n * 86400000));
     if (sinDespacho.includes(d.fecha) || (n === 0 && op.situacion === "solo_manana")) continue;
-    const h = horarioUber(d.dia, d.fecha, op.horariosUberPorFecha || {});
+    const h = horarioFlash(op, d.dia, d.fecha);
     if (!h) continue;
     dias.push({ fecha: d.fecha, dia: n === 0 ? "hoy" : n === 1 ? "mañana" : "el " + corta(d.fecha), semana: DIAS_SEMANA[d.dia], desde: hhmmDe(h.inicio), hasta: hhmmDe(h.fin) });
   }
@@ -173,7 +199,7 @@ function uberALaHora(op, texto, primera) {
   if (!primera) return { error: "no hay una salida de Uber disponible en los próximos días: ofrecé moto o correo" };
   const solicitada = minutosDe(texto);
   const dia = horaBuenosAires(new Date(`${primera.fecha}T12:00:00-03:00`)).dia;
-  const h = horarioUber(dia, primera.fecha, op.horariosUberPorFecha || {});
+  const h = horarioFlash(op, dia, primera.fecha);
   if (solicitada === null || !h || solicitada < h.inicio || solicitada > h.fin) {
     return { error: `la hora de Uber tiene que estar entre ${hhmmDe(h?.inicio ?? 13 * 60 + 30)} y ${hhmmDe(h?.fin ?? CORTE_DESPACHO)}, en formato HH:mm` };
   }
@@ -224,7 +250,7 @@ const demoraCorta = (op, enCola) => DEMORAS_CORTAS[nivelDeDemora(op, enCola)];
 // Si hoy ya no hay salidas, o falta menos de una hora para el cierre, el aviso para el cliente.
 function avisoDeHorario(op, proximaMoto, proximoUber, ahora = new Date()) {
   const actual = horaBuenosAires(ahora);
-  const h = horarioUber(actual.dia, actual.fecha, op.horariosUberPorFecha || {});
+  const h = horarioFlash(op, actual.dia, actual.fecha);
   const cierre = h ? h.fin : CORTE_DESPACHO;
   const haySalidasHoy = [proximaMoto, proximoUber].some((s) => s?.fecha === actual.fecha);
   const cercaDelCierre = haySalidasHoy && actual.minutos >= cierre - 60 && actual.minutos < cierre;
@@ -241,6 +267,6 @@ function avisoDeHorario(op, proximaMoto, proximoUber, ahora = new Date()) {
 }
 
 module.exports = {
-  fechaBA, corta, horaBuenosAires, horarioUber, hhmmDe, salidasMoto, opcionesMoto, elegirSalida, pedidosMoto,
+  fechaBA, corta, horaBuenosAires, horarioUber, horarioFlash, horarioEspecial, hhmmDe, salidasMoto, opcionesMoto, elegirSalida, pedidosMoto,
   pedidosEnCola, salidaUber, uberALaHora, demora, demoraCorta, avisoDeHorario, diasSinDespacho, diasFlash, salidaDomingoMoto, uberEnFecha,
 };

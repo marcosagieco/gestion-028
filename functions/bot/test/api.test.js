@@ -62,8 +62,14 @@ async function main() {
     ok("moto: una calle llamada Florida no es la localidad de Florida", r.body.ok && !/Zona B/.test(r.body.mensaje), r.body);
   }
   {
-    const r = await resumen({ direccion: { texto: "Mozart 3000, Villa Lugano" }, medioPago: "efectivo" });
+    const r = await resumen({ direccion: { texto: "Alberdi 6000, Mataderos" }, medioPago: "efectivo" });
     ok("moto: un barrio de CABA fuera del mapa igual entra y admite efectivo", r.body.ok, r.body);
+  }
+  {
+    const r = await resumen({ direccion: { texto: "Mozart 3000, Villa Lugano" }, medioPago: "efectivo" });
+    ok("moto: Villa Lugano no va en moto (solo Flash o correo)", r.status === 400 && /no entra en moto/.test(r.body.error), r.body);
+    const c = await llamar(api.agentCotizarEnvio, { query: { direccion: "Mozart 3000, Villa Lugano" } });
+    ok("cotizar_envio: Villa Lugano sin moto ni efectivo", c.body.cubiertoMoto === false && c.body.admiteEfectivo === false && c.body.monto === null, c.body);
   }
   {
     const r = await resumen({ direccion: { texto: "Maipú 1000, Olivos" }, medioPago: "efectivo" });

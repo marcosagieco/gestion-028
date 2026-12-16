@@ -6,7 +6,7 @@
 const { conClave, rechazar } = require("./http");
 const { normalizarTelefono, pesos } = require("./texto");
 const { ubicar, tramosFlash, precioFlash } = require("./envios");
-const { horaBuenosAires, horarioUber, salidaUber, diasSinDespacho } = require("./salidas");
+const { horaBuenosAires, horarioFlash, salidaUber, diasSinDespacho } = require("./salidas");
 const { leerOperativo } = require("./campania");
 
 const SIN_TARIFA = "El Flash no tiene la tarifa cargada en el panel: hoy no se puede cotizar. Ofrecé moto o correo.";
@@ -16,7 +16,7 @@ const SIN_TARIFA = "El Flash no tiene la tarifa cargada en el panel: hoy no se p
 // null si ahora hay salidas de Flash; si no, cuándo saldría, para decírselo al cliente desde el primer mensaje.
 function salidaFueraDeHorario(op, ahora = new Date()) {
   const a = horaBuenosAires(ahora);
-  const h = horarioUber(a.dia, a.fecha, op.horariosUberPorFecha || {});
+  const h = horarioFlash(op, a.dia, a.fecha);
   if (h && a.minutos >= h.inicio && a.minutos < h.fin && !diasSinDespacho(op).includes(a.fecha)) return null;
   const proximo = salidaUber(op, 0, ahora);
   return `Ahora no hay salida de Flash: si confirma, sale ${proximo ? `${proximo.dia} a las ${proximo.hora}` : "el próximo día con despacho"}. Decíselo desde ahora.`;
