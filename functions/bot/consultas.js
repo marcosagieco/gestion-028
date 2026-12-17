@@ -4,7 +4,7 @@
 const { conClave, rechazar } = require("./http");
 const { pesos } = require("./texto");
 const { buscarEnCatalogo } = require("./catalogo");
-const { formaDePago, descuentoDe, lineaEnTexto, cotizarProductos } = require("./precios");
+const { formaDePago, descuentoDe, lineaEnTexto, lineaDescuentoCantidad, cotizarProductos } = require("./precios");
 const { ubicar } = require("./envios");
 const { leerInfoWeb, infoWebDe } = require("./web");
 const { leerOperativo, reglaEnvioGratis } = require("./campania");
@@ -45,7 +45,8 @@ const agentCotizarProductos = conClave(async (req, res) => {
   res.json({ ok: true, moneda: "ARS", items: c.lineas, subtotal: c.subtotal, montoDescuento: descuento, totalProductos: c.subtotal - descuento,
     ...(c.mayorista ? { mayorista: true } : {}),
     ...(op.campaniaActiva && c.conMysteryBox ? { conMysteryBox: true } : {}),
-    mensaje: [...lineas, `Total de productos: ${pesos(c.subtotal - descuento)}${descuento ? " (incluye descuento por efectivo)" : ""}`].join("\n") });
+    ...(c.descuentoPorCantidad ? { descuentoPorCantidad: c.descuentoPorCantidad } : {}),
+    mensaje: [...lineas, lineaDescuentoCantidad(c.descuentoPorCantidad), `Total de productos: ${pesos(c.subtotal - descuento)}${descuento ? " (incluye descuento por efectivo)" : ""}`].filter(Boolean).join("\n") });
 });
 
 // /agentCotizarEnvio — { direccion }: si llega la moto y cuánto sale. Con el envío gratis prendido (en el panel

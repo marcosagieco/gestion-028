@@ -178,6 +178,35 @@ async function main() {
     ok("horario especial: la moto del 31 hasta las 17 y después el 2/1", motos === "2026-12-31 15:00 | 2026-12-31 17:00 | 2027-01-02 15:00", motos);
   }
 
+  // ── descuento por cantidad de la campaña: se cuentan las unidades de todo el pedido (NAVIDAD 028, Lucio 17/12) ──
+  {
+    const { operativoVigente, tramosPorCantidad } = require("../campania");
+    const { cotizarProductos } = require("../precios");
+    const vapes = "LISTA NAVIDAD\n\n❄️ _IGNITE V400 ICE 40K_\n1x $27.000\n2x ~$51.000~ _$48.000_\n4x ~$102.000~ _$92.000_\n6x ~$153.000~ _$130.000_";
+    const thc = "LISTA THC NAVIDAD\n\n🔝 _CÁPSULAS 028 1ML — PREMIUM_\n1x $45.000\n2x ~$85.000~ _$80.000_\n4x ~$170.000~ _$153.000_\n6x ~$245.000~ _$208.000_";
+    const navidad = (extra = {}) => operativoVigente({ ...LISTAS, stockNicotinaTexto: "", stockThcTexto: "",
+      perfumesTexto: "PERFUMES\n\n✨ ECLAIRE — LATTAFA\n💰 $75.000",
+      campania: { activa: true, nombre: "NAVIDAD 028", inicio: "2026-12-14T00:00", fin: "2026-12-28T23:59", descuentoPorCantidad: "2x 6%, 4x 10%, 6x 15%",
+        preciosVapesTexto: vapes, preciosThcTexto: thc, ...extra } }, new Date("2026-12-17T15:00:00Z"));
+    const cot = (op, items) => cotizarProductos(op, items.map(([producto, cantidad]) => ({ producto, cantidad })), { permitirSinSabor: true });
+    ok("cantidad: lee los tramos del panel", JSON.stringify(tramosPorCantidad("2x 6%, 4x 10%, 6x 15%")) === JSON.stringify([{ desde: 6, off: 15 }, { desde: 4, off: 10 }, { desde: 2, off: 6 }]), tramosPorCantidad("2x 6%, 4x 10%, 6x 15%"));
+    const op = navidad();
+    const uno = cot(op, [["IGNITE V400 ICE 40K", 1]]);
+    ok("cantidad: 1 unidad va al precio de lista, sin descuento", uno.subtotal === 27000 && uno.descuentoPorCantidad === null, uno);
+    const dos = cot(op, [["IGNITE V400 ICE 40K", 2]]);
+    ok("cantidad: 2 del mismo modelo pagan su renglón 2x", dos.subtotal === 48000 && dos.descuentoPorCantidad.off === 6, dos);
+    const seis = cot(op, [["CÁPSULAS 028 1ML — PREMIUM", 6]]);
+    ok("cantidad: nunca más caro que la lista (6 cápsulas, $208.000)", seis.subtotal === 208000, seis);
+    const tres = cot(op, [["IGNITE V400 ICE 40K", 1], ["CÁPSULAS 028 1ML — PREMIUM", 1], ["ECLAIRE", 1]]);
+    ok("cantidad: 1 vape + 1 THC + 1 perfume = 3 unidades, 6% off a cada uno", tres.subtotal === 25500 + 42500 + 70500 && tres.descuentoPorCantidad.unidades === 3, tres);
+    const cuatro = cot(op, [["IGNITE V400 ICE 40K", 2], ["CÁPSULAS 028 1ML — PREMIUM", 2]]);
+    ok("cantidad: 2 vapes + 2 cápsulas = 4 unidades, 10% sobre el tachado", cuatro.subtotal === 46000 + 76500 && cuatro.descuentoPorCantidad.off === 10, cuatro);
+    const sinTramos = cot(navidad({ descuentoPorCantidad: "" }), [["IGNITE V400 ICE 40K", 1], ["CÁPSULAS 028 1ML — PREMIUM", 1]]);
+    ok("cantidad: sin tramos en el panel, cada producto con su lista", sinTramos.subtotal === 72000 && sinTramos.descuentoPorCantidad === null, sinTramos);
+    const terminada = cot(operativoVigente({ ...LISTAS, campania: { activa: true, nombre: "NAVIDAD 028", inicio: "2026-12-14T00:00", fin: "2026-12-28T23:59", descuentoPorCantidad: "2x 6%" } }, new Date("2026-12-29T15:00:00Z")), [["ECLAIRE", 1], ["ECLAIRE", 1]]);
+    ok("cantidad: terminada la campaña no hay descuento", terminada.subtotal === 150000 && terminada.descuentoPorCantidad === null, terminada);
+  }
+
   const fallas = resultados.filter((r) => !r.ok);
   for (const r of resultados) console.log(`${r.ok ? "OK  " : "FALLA"} - ${r.nombre}${r.ok ? "" : "\n        " + String(JSON.stringify(r.detalle)).slice(0, 600)}`);
   console.log(`\n${resultados.length - fallas.length}/${resultados.length} pasaron.`);

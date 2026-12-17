@@ -64,7 +64,7 @@ const fechaLinda = (f) => { const [a, m, d] = f.split('-').map(Number); return `
 // Campaña (por ejemplo CYBER 028): entre su inicio y su fin el bot usa estas listas en lugar de las de
 // siempre y aplica el envío gratis. Se prende y se apaga sola por la fecha (functions/bot/campania.js).
 const CAMPANIA_VACIA = {
-  activa: false, nombre: '', inicio: '', fin: '', lanzamientoHasta: '', envioGratisDesde: '', mensaje: '',
+  activa: false, nombre: '', inicio: '', fin: '', lanzamientoHasta: '', envioGratisDesde: '', descuentoPorCantidad: '', mensaje: '',
   preciosVapesTexto: '', preciosThcTexto: '', appleTexto: '', mysteryBoxTexto: '',
 };
 // "AAAA-MM-DDTHH:mm" de ahora en Buenos Aires, para comparar con las fechas de la campaña.
@@ -225,6 +225,7 @@ export default function OperativoPage() {
           nombre: (campania.nombre || '').trim(),
           inicio: campania.inicio || '', fin: campania.fin || '', lanzamientoHasta: campania.lanzamientoHasta || '',
           envioGratisDesde: Number(campania.envioGratisDesde) > 0 ? Number(campania.envioGratisDesde) : null,
+          descuentoPorCantidad: (campania.descuentoPorCantidad || '').trim(),
           mensaje: (campania.mensaje || '').trim(),
           preciosVapesTexto: (campania.preciosVapesTexto || '').trim(),
           preciosThcTexto: (campania.preciosThcTexto || '').trim(),
@@ -618,6 +619,7 @@ Hasta el domingo`}
               ['fin', 'Termina', 'datetime-local'],
               ['lanzamientoHasta', 'Envío gratis sin mínimo hasta', 'datetime-local'],
               ['envioGratisDesde', 'Envío gratis desde ($)', 'number', '100000'],
+              ['descuentoPorCantidad', 'Descuento por cantidad (todo el pedido)', 'text', '2x 6%, 4x 10%, 6x 15%'],
             ].map(([campo, texto, tipo, ejemplo]) => (
               <label key={campo} className={`block text-sm ${label}`}>{texto}
                 <input type={tipo} value={campania[campo] ?? ''} placeholder={ejemplo || ''} onChange={(e) => setCampania(campo, e.target.value)}
@@ -628,6 +630,7 @@ Hasta el domingo`}
           <p className={`text-[11px] mb-4 ${label}`}>
             «Envío gratis sin mínimo hasta»: desde que empieza hasta esa hora, el envío en CABA es gratis sin mínimo si paga por transferencia (el lanzamiento).
             La Mystery Box siempre tiene envío gratis en CABA.
+            «Descuento por cantidad»: se cuentan todas las unidades del pedido, aunque sean productos distintos (1 vape + 1 cargador = 2 unidades), y el porcentaje va sobre el precio tachado de las listas. Vacío: cada producto con los precios de su lista.
           </p>
           <label className={`block text-sm mb-4 ${label}`}>Qué tiene que saber y decir el bot (sorteo, comunidad, cómo se llama la campaña)
             <textarea value={campania.mensaje} onChange={(e) => setCampania('mensaje', e.target.value)} rows={4}

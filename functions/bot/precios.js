@@ -116,17 +116,35 @@ function cotizarProductos(op, items, { conservar = false, medioPago = "", permit
   }
   const unidades = lineas.reduce((s, l) => s + l.cantidad, 0);
   let subtotalUSD = conservar ? lineas.reduce((s, l) => s + (l.precioUnitarioUSD || 0) * l.cantidad, 0) : 0;
-  for (const [nombre, m] of modelos) {
+  for (const m of modelos.values()) {
     const cantidadTramo = op.mayoristaAgrupacion === "total" ? unidades : m.cantidad;
-    const centavosUSD = m.mayorista && cantidadTramo >= MINIMO_MAYORISTA ? precioMayorista(m.mayorista, cantidadTramo) : null;
+    m.centavosUSD = m.mayorista && cantidadTramo >= MINIMO_MAYORISTA ? precioMayorista(m.mayorista, cantidadTramo) : null;
+  }
+  // Descuento por cantidad de la campaña (NAVIDAD 028): el % sale de las unidades de todo el pedido, aunque sean
+  // productos distintos («llevás 1 vape 1 cargador 1 perfume 6% off», Lucio 17/12). Va sobre el precio tachado de la
+  // lista de la campaña (el de siempre) o, sin tachado, sobre el de la lista, redondeado a $500 por modelo. Nunca más
+  // caro que la lista: 2 del mismo modelo pagan lo que dice su renglón 2x. Lo mayorista queda afuera.
+  const tramos = op.campaniaActiva && op.campaniaActiva.descuentoPorCantidad;
+  const unidadesMinoristas = [...modelos.values()].filter((m) => m.centavosUSD === null).reduce((s, m) => s + m.cantidad, 0);
+  const tramo = (tramos && tramos.find((t) => unidadesMinoristas >= t.desde)) || null;
+  const listasDeCampania = (op.campaniaActiva && op.campaniaActiva.listas) || [];
+  const conTramo = (m, importe) => {
+    const antes = listasDeCampania.includes(m.producto.lista) ? m.producto.preciosAntes : null;
+    const base = importePorCantidad({ ...m.precios, ...(antes || {}) }, m.cantidad, m.producto.porUnidad === true);
+    if (base === null) return importe;
+    return Math.min(importe, Math.round((base * (100 - tramo.off)) / 100 / 500) * 500);
+  };
+  for (const [nombre, m] of modelos) {
+    const centavosUSD = m.centavosUSD;
     if (centavosUSD === null && !m.precios) throw new Error(sinPrecioPorUnidad(nombre));
     if (centavosUSD !== null && m.mayorista.prepago && medioPago !== "transferencia") throw new Error(`${nombre} es pre pago por mayor: se abona por transferencia antes`);
-    const importe = centavosUSD !== null
+    let importe = centavosUSD !== null
       ? Math.round(centavosUSD * m.cantidad * (dolarMayorista > 0 ? dolarMayorista : 1) / 100)
       : importePorCantidad(m.precios, m.cantidad, m.producto.porUnidad === true);
     if (importe === null) {
       throw new Error(`"${nombre}" no se vende de a ${m.cantidad} (opciones: ${Object.keys(m.precios).map((n) => `${n}x`).join(", ")})`);
     }
+    if (centavosUSD === null && tramo) importe = conTramo(m, importe);
     if (centavosUSD !== null) subtotalUSD += centavosUSD * m.cantidad / 100;
     let resto = importe;
     m.lineas.forEach((l, i) => {
@@ -139,6 +157,8 @@ function cotizarProductos(op, items, { conservar = false, medioPago = "", permit
   // Si lleva una Mystery Box (lista de la campaña): tiene envío gratis en CABA (campania.js).
   const conMysteryBox = [...modelos.values()].some((m) => m.producto.lista === "mysteryBoxTexto");
   return { lineas, subtotalUSD, dolarMayorista, conMysteryBox, mayorista: lineas.some(esMayorista),
+    // El descuento por cantidad que se aplicó (ya está en los importes), para decirlo en el resumen.
+    descuentoPorCantidad: tramo && !conservar ? { campania: op.campaniaActiva.nombre, off: tramo.off, unidades: unidadesMinoristas } : null,
     subtotal: lineas.reduce((s, l) => s + l.importe, 0),
     // El descuento por efectivo es solo para lo que va a precio de lista.
     subtotalMinorista: lineas.filter((l) => !esMayorista(l)).reduce((s, l) => s + l.importe, 0) };
@@ -151,4 +171,7 @@ const descuentoDe = (cotizacion, medioPago) => (medioPago === "efectivo" && coti
 const lineaEnTexto = (l, conPesos = true) => `${l.cantidad}x ${l.producto}${l.variante ? " - " + l.variante : ""}`
   + (l.precioUnitarioUSD != null ? (conPesos ? `: ${pesos(l.importe)} (mayorista USD ${l.precioUnitarioUSD} c/u)` : `: USD ${l.precioUnitarioUSD} c/u (mayorista)`) : `: ${pesos(l.importe)}`);
 
-module.exports = { PAGO_LABEL, formaDePago, pagaAntes, descuentoEfectivo, descuentoDe, lineaEnTexto, TRAMOS_DESCUENTO_EFECTIVO, cotizarProductos, MINIMO_MAYORISTA };
+// El renglón del resumen que dice el descuento por cantidad aplicado, o null.
+const lineaDescuentoCantidad = (d) => (d ? `🎁 ${d.campania}: ${String(d.off).replace(".", ",")}% off por llevar ${d.unidades} unidades (ya está en los precios)` : null);
+
+module.exports = { lineaDescuentoCantidad, PAGO_LABEL, formaDePago, pagaAntes, descuentoEfectivo, descuentoDe, lineaEnTexto, TRAMOS_DESCUENTO_EFECTIVO, cotizarProductos, MINIMO_MAYORISTA };

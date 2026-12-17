@@ -98,6 +98,9 @@ function parsearProductos(texto) {
     }
     const monto = parseInt(montos[montos.length - 1][1].replace(/\D/g, ""), 10);
     if (!(monto > 0)) continue;
+    // El precio tachado (~$51.000~) es el de siempre: con descuento por cantidad de una campaña, la base del % (precios.js).
+    const tachado = cruda.match(/~[^~\n]*\$\s*([\d.,]+)[^~\n]*~/);
+    const montoAntes = tachado ? parseInt(tachado[1].replace(/\D/g, ""), 10) : 0;
     const antes = linea.slice(0, precio.index);
     const cantidad = Number((antes.match(CANTIDAD_RE) || [])[1]) || 1;
     const enLinea = sinEmojis(antes.replace(CANTIDAD_RE, " "));
@@ -118,7 +121,8 @@ function parsearProductos(texto) {
       continue;
     }
     if ((nombreEnLinea.match(/\p{L}/gu) || []).length >= 3) {
-      productos.push({ nombre: nombreEnLinea, detalle: [...nombres, ...detalles].join(" "), lineas: [nombreEnLinea], precios: { [cantidad]: total }, ...(porUnidad ? { porUnidad } : {}) });
+      productos.push({ nombre: nombreEnLinea, detalle: [...nombres, ...detalles].join(" "), lineas: [nombreEnLinea], precios: { [cantidad]: total }, ...(porUnidad ? { porUnidad } : {}),
+        ...(montoAntes > 0 ? { preciosAntes: { [cantidad]: porUnidad ? montoAntes * cantidad : montoAntes } } : {}) });
       continue;
     }
     if (!actual) {
@@ -128,6 +132,7 @@ function parsearProductos(texto) {
       detalles = [];
     }
     actual.precios[cantidad] = total;
+    if (montoAntes > 0) (actual.preciosAntes ||= {})[cantidad] = porUnidad ? montoAntes * cantidad : montoAntes;
     if (porUnidad) actual.porUnidad = true;
   }
   // Varias cajas en la misma sección se distinguen por el monto: "MYSTERY BOX DESCARTABLES DE 100 MIL".

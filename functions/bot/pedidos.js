@@ -18,7 +18,7 @@
 const { db } = require("./firebase");
 const { conClave } = require("./http");
 const { normalizarTelefono, hashCorto, pesos } = require("./texto");
-const { PAGO_LABEL, formaDePago, pagaAntes, descuentoDe, lineaEnTexto, cotizarProductos } = require("./precios");
+const { PAGO_LABEL, formaDePago, pagaAntes, descuentoDe, lineaEnTexto, lineaDescuentoCantidad, cotizarProductos } = require("./precios");
 const { PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, puedeRetirar, tramosFlash } = require("./envios");
 const { fechaBA, corta, opcionesMoto, elegirSalida, pedidosMoto, pedidosEnCola, salidaUber, uberALaHora, uberEnFecha, avisoDeHorario } = require("./salidas");
 const { esPedidoEnCurso, estaPagado, restriccionCambio } = require("./seguimiento");
@@ -131,7 +131,7 @@ async function descarte(c, pedidoId) {
 function armarDetalle(d) {
   const { preview, modificacion, cuando, horaPedida, tipoEnvio, lineas, mayorista, subtotal, subtotalUSD, dolar, valorEnvio, envioSeguro,
     montoDescuento, total, envioCorreo, despachoMayorista, dir, ubicacion, correo, cliente, telefono, medioPago, aTransferir, comprobante,
-    adicionales, pagaAntesDeCargar, avisoHorario, envioGratis, cuponWeb, retiroCuando } = d;
+    adicionales, pagaAntesDeCargar, avisoHorario, envioGratis, cuponWeb, retiroCuando, descuentoPorCantidad } = d;
   // Si no sale hoy, va arriba de todo: la gente no lee el detalle y después se queja.
   const noSaleHoy = cuando && cuando.dia !== "hoy";
   const avisoNoRegistrado = !preview ? null
@@ -149,6 +149,7 @@ function armarDetalle(d) {
     ...conBlanco(avisoHorario),
     "🛒 PRODUCTOS",
     ...lineas.map((l) => `* ${lineaEnTexto(l)}`),
+    lineaDescuentoCantidad(descuentoPorCantidad),
     "",
     "💰 TOTALES",
     `Subtotal: ${pesos(subtotal)}`,
@@ -368,7 +369,7 @@ async function procesarPedido(entrada) {
     preview, modificacion: !!anterior, cuando, horaPedida, tipoEnvio, lineas, mayorista, subtotal, subtotalUSD, dolar, valorEnvio, envioSeguro,
     montoDescuento, total, envioCorreo, despachoMayorista, dir, ubicacion, correo, cliente: b.cliente, telefono, medioPago, aTransferir, envioGratis,
     cuponWeb, comprobante, adicionales: [...adicionales, ...nuevosAdicionales], pagaAntesDeCargar: conComprobante, retiroCuando,
-    avisoHorario: avisoHorario || null,
+    avisoHorario: avisoHorario || null, descuentoPorCantidad: cotizacion.descuentoPorCantidad,
   });
 
   if (preview) {

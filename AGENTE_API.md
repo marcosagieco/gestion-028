@@ -103,7 +103,9 @@ Lo que hay de lo que pidió el cliente, con el mismo buscador que después cobra
 
 Precio de los productos con los combos. Para cotizar alcanza el modelo; el sabor se exige al cargar.
 Responde `{ items, subtotal, montoDescuento, totalProductos, mensaje }`, y `conMysteryBox: true` si
-lleva una caja de la campaña. Si un sabor puede ser más de uno («menta» en un modelo con Cool Mint y
+lleva una caja de la campaña. Con una campaña con descuento por cantidad (NAVIDAD 028) las unidades de
+todo el pedido se suman aunque sean productos distintos: los importes ya traen el % y suma
+`descuentoPorCantidad: { campania, off, unidades }`. Si un sabor puede ser más de uno («menta» en un modelo con Cool Mint y
 Winter Mint), el error pide preguntarle al cliente.
 
 ## `agentCotizarEnvio` — `{ direccion }`

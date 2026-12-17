@@ -4,8 +4,10 @@
 // apagan solas por la fecha: nadie tiene que cambiar las listas a medianoche.
 // Además hay un envío gratis de siempre, con un interruptor en /operativo (envioGratisVigente).
 //
-// settings/operativo.campania = { activa, nombre, inicio, fin, lanzamientoHasta, envioGratisDesde, mensaje,
-//   preciosVapesTexto, preciosThcTexto, appleTexto, mysteryBoxTexto }
+// settings/operativo.campania = { activa, nombre, inicio, fin, lanzamientoHasta, envioGratisDesde, descuentoPorCantidad,
+//   mensaje, preciosVapesTexto, preciosThcTexto, appleTexto, mysteryBoxTexto }
+// descuentoPorCantidad («2x 6%, 4x 10%, 6x 15%»): el descuento sale de las unidades de todo el pedido, aunque sean
+// productos distintos (NAVIDAD 028, Lucio 17/12: «llevás 1 vape 1 cargador 1 perfume 6% off»). Ver precios.js.
 // Las fechas son "AAAA-MM-DDTHH:mm" en hora de Buenos Aires (como las escribe el panel). Una lista vacía
 // no reemplaza nada.
 "use strict";
@@ -20,6 +22,14 @@ const LISTAS_DE_CAMPANIA = ["preciosVapesTexto", "preciosThcTexto", "appleTexto"
 // "2026-11-02T00:00" en Buenos Aires (UTC-3 todo el año) → milisegundos, o NaN.
 const enBuenosAires = (texto) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(texto || "")) ? Date.parse(texto + ":00-03:00") : NaN);
 
+// «2x 6%, 4x 10%, 6x 15%» → [{ desde: 6, off: 15 }, { desde: 4, off: 10 }, { desde: 2, off: 6 }] (de mayor a menor), o null.
+function tramosPorCantidad(texto) {
+  const tramos = [...String(texto || "").matchAll(/(\d+)\s*(?:x|u|unidades?)?\s*[:=→>-]*\s*(\d+(?:[.,]\d+)?)\s*%/gi)]
+    .map((m) => ({ desde: Number(m[1]), off: Number(m[2].replace(",", ".")) }))
+    .filter((t) => t.desde >= 2 && t.off > 0 && t.off < 100);
+  return tramos.length ? tramos.sort((a, b) => b.desde - a.desde) : null;
+}
+
 // La campaña que corre ahora, o null.
 function campaniaVigente(op, ahora = new Date()) {
   const c = op && op.campania;
@@ -33,6 +43,9 @@ function campaniaVigente(op, ahora = new Date()) {
     inicio: c.inicio,
     fin: c.fin,
     envioGratisDesde: Number(c.envioGratisDesde) > 0 ? Number(c.envioGratisDesde) : null,
+    descuentoPorCantidad: tramosPorCantidad(c.descuentoPorCantidad),
+    // Las listas que la campaña reemplaza: sus precios tachados son la base del descuento por cantidad.
+    listas: LISTAS_DE_CAMPANIA.filter((campo) => textoDe(c[campo])),
     enLanzamiento: t <= lanzamientoHasta,
     lanzamientoHasta: c.lanzamientoHasta || null,
     mensaje: textoDe(c.mensaje),
@@ -83,4 +96,4 @@ function envioGratisDe(op, { tipoEnvio, esCABA, subtotal, medioPago, conMysteryB
   return null;
 }
 
-module.exports = { LISTAS_DE_CAMPANIA, campaniaVigente, envioGratisVigente, operativoVigente, leerOperativo, reglaEnvioGratis, envioGratisDe };
+module.exports = { LISTAS_DE_CAMPANIA, tramosPorCantidad, campaniaVigente, envioGratisVigente, operativoVigente, leerOperativo, reglaEnvioGratis, envioGratisDe };
