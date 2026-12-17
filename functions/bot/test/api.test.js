@@ -383,7 +383,7 @@ async function main() {
     const duke = b3.body.resultados.find((r) => /DUKE/.test(r.nombre));
     ok("catálogo: un modelo con precio pero sin stock dice sin stock", duke && duke.saboresConStock === "sin stock", b3.body);
     const b4 = await buscar("eclaire");
-    ok("catálogo: perfumes sin lista de stock no traen sabores", b4.body.resultados[0] && !("saboresConStock" in b4.body.resultados[0]), b4.body);
+    ok("catálogo: perfumes sin lista de stock no traen sabores", b4.body.resultados[0] && !("saboresConStock" in b4.body.resultados[0]) && b4.body.resultados[0].enStock === true, b4.body);
     const b5 = await buscar("producto inventado xyz");
     ok("catálogo: si no encuentra nada devuelve el índice para ofrecer lo más parecido", !b5.body.resultados.length && b5.body.indice && b5.body.indice.PRECIOS_VAPES && /no lo tenemos\. No lo busques de nuevo/.test(b5.body.nota), b5.body);
     const b6 = await buscar("que vapes tenes");

@@ -438,6 +438,9 @@ function buscarEnCatalogo(op, consulta, { conPrecios = true } = {}) {
         if (coinciden.length) r.saboresQueCoinciden = coinciden.map((s) => s.texto + (s.cantidad ? ` (${s.cantidad})` : ""));
         // El pedazo de la lista de stock de este modelo, tal como lo escribió el depósito.
         if (sabores.length) r.bloqueStock = [modelo.titulo, "", ...sabores.map((s) => s.linea)].join("\n");
+      } else {
+        // Perfumes, Apple y accesorios no tienen lista de stock: lo que está en el panel, está (Lucio, 17/12).
+        r.enStock = true;
       }
       const ficha = fichaDelProducto(p.nombre, r.lista);
       if (ficha) {

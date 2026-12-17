@@ -92,7 +92,7 @@ precio. Fuera de fecha vuelven solas las de siempre.
 
 Lo que hay de lo que pidió el cliente, con el mismo buscador que después cobra.
 
-- Devuelve hasta 8 `resultados`: `{ lista, nombre, detalle, precios, oferta, saboresConStock, saboresQueCoinciden, bloqueStock, fichaProducto, autenticidadDeclarada }`.
+- Devuelve hasta 8 `resultados`: `{ lista, nombre, detalle, precios, oferta, saboresConStock, saboresQueCoinciden, bloqueStock, enStock, fichaProducto, autenticidadDeclarada }`. `enStock: true` en los productos de listas sin stock por sabor (perfumes, Apple, accesorios): si está en el panel, lo tenemos.
 - Los sabores se buscan también en castellano: «menta» encuentra Mint y Menthol, «frutilla»
   Strawberry, «sandía» Watermelon (grupos en `bot/texto.js`). Si lo buscado es un sabor,
   `saboresQueCoinciden` dice cuáles de cada modelo son.
