@@ -47,8 +47,8 @@ async function main() {
   // ── moto ──
   {
     const r = await resumen({ medioPago: "efectivo" });
-    ok("moto: el envío lo calcula el backend (mínimo $3.000)", r.body.ok && /Envío: \$3\.000/.test(r.body.mensaje), r.body);
-    ok("moto: efectivo en CABA descuenta 1.500 del subtotal", r.body.total === 26000 + 3000 - 1500, r.body);
+    ok("moto: el envío lo calcula el backend (mínimo $3.500)", r.body.ok && /Envío: \$3\.500/.test(r.body.mensaje), r.body);
+    ok("moto: efectivo en CABA descuenta 1.500 del subtotal", r.body.total === 26000 + 3500 - 1500, r.body);
     ok("moto: la zona sale de la dirección", /Zona A/.test(r.body.mensaje), r.body.mensaje);
   }
   {
@@ -229,7 +229,7 @@ async function main() {
   {
     const r = await pedido({ comprobante: { numero: "0012345" } });
     const p = store[`pedidos/${r.body.pedidoId}`];
-    ok("pedido: se carga pendiente con el total que vio el cliente", r.body.ok && p.estado === "pendiente" && p.total === 29000 && p.total === r.body.total, p);
+    ok("pedido: se carga pendiente con el total que vio el cliente", r.body.ok && p.estado === "pendiente" && p.total === 29500 && p.total === r.body.total, p);
     ok("pedido: guarda qué cuenta cobró (alias activo)", p.cuentaCobro === "alias3", p);
     ok("pedido: guarda la dirección con coordenadas y zona", p.direccion.zona === "A" && typeof p.direccion.lat === "number", p.direccion);
     ok("pedido: guarda la foto del comprobante en Storage", p.comprobanteImagen && guardadoEnStorage.some((f) => f.endsWith(`${r.body.pedidoId}.jpg`)), p.comprobanteImagen);
@@ -895,7 +895,7 @@ async function main() {
     op.salidasMoto = salidasAntes;
 
     for (const delta of [-5001, -5000, 0, 5000, 5001]) {
-      const pago = await pedido({ comprobante: { numero: `delta-${delta}`, monto: 29000 + delta } });
+      const pago = await pedido({ comprobante: { numero: `delta-${delta}`, monto: 29500 + delta } });
       const esperado = delta < -5000 ? "pide lo que falta" : delta > 5000 ? "carga y anota lo de más" : "acepta";
       ok(`pagos: diferencia ${delta} ${esperado}`, !pago.body.derivar && (delta < -5000 ? pago.status === 400 && pago.body.requierePago && pago.body.faltante === -delta && /faltan \$5\.001/.test(pago.body.error)
         : delta > 5000 ? pago.body.ok && store[`pedidos/${pago.body.pedidoId}`].pagoDeMas === delta && pago.body.pagoDeMas === delta : pago.body.ok && !pago.body.pagoDeMas), pago.body);
@@ -907,30 +907,30 @@ async function main() {
       const guardado = (url, numero, monto, cuentaCobro) => { store["comprobantes/cw-" + hashCorto(url)] = { telefono: "5491158696086", cuentaCobro, comprobante: { numero, monto }, urlFuente: url, createdAt: LLEGO_RECIEN, pedidoId: null }; };
       guardado(uno, "parte-1001", 20000, "alias3");
       const falta = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-1" });
-      ok("dos transferencias: con una sola pide lo que falta", falta.status === 400 && falta.body.requierePago && falta.body.faltante === 9000 && !falta.body.derivar, falta.body);
-      guardado(dos, "parte-1002", 9000, "alias1");
+      ok("dos transferencias: con una sola pide lo que falta", falta.status === 400 && falta.body.requierePago && falta.body.faltante === 9500 && !falta.body.derivar, falta.body);
+      guardado(dos, "parte-1002", 9500, "alias1");
       const juntas = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-2" });
       const p = store[`pedidos/${juntas.body.pedidoId}`];
-      ok("dos transferencias: se suman y quedan las dos en el pedido", juntas.body.ok && p.montoPagado === 29000 && p.comprobantesAdicionales.length === 1 && p.comprobantesAdicionales[0].numero === "parte-1002"
+      ok("dos transferencias: se suman y quedan las dos en el pedido", juntas.body.ok && p.montoPagado === 29500 && p.comprobantesAdicionales.length === 1 && p.comprobantesAdicionales[0].numero === "parte-1002"
         && store["comprobantes/cw-" + hashCorto(uno)].pedidoId === juntas.body.pedidoId && store["comprobantes/cw-" + hashCorto(dos)].pedidoId === juntas.body.pedidoId, { body: juntas.body, p });
-      guardado("https://chatwoot/ajeno.jpg", "ajeno-55501", 29000, null);
+      guardado("https://chatwoot/ajeno.jpg", "ajeno-55501", 29500, null);
       const ajena = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-3" });
       ok("comprobante a otra cuenta: no se cuenta y se le explica al cliente", !ajena.body.ok && ajena.body.requiereComprobante && /no va a ninguna cuenta del negocio/.test(ajena.body.error), ajena.body);
-      guardado("https://chatwoot/bueno.jpg", "bueno-55502", 29000, "alias2");
+      guardado("https://chatwoot/bueno.jpg", "bueno-55502", 29500, "alias2");
       const conAjena = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-4" });
       ok("comprobante bueno después de uno ajeno: carga y avisa que el ajeno no contó", conAjena.body.ok && /cuenta que no es del negocio/.test(conAjena.body.nota), conAjena.body);
       delete store["comprobantes/cw-" + hashCorto("https://chatwoot/ajeno.jpg")];
       // 14/12: guardado como ajeno porque la lectura contó mal los ceros del CVU de Tame Lake. Al cargar el pedido
       // se vuelve a mirar y paga la compra, sin que el cliente lo mande otra vez.
       const malLeido = "https://chatwoot/tame-ceros.jpg";
-      guardado(malLeido, "195252953746", 29000, null);
-      store["comprobantes/cw-" + hashCorto(malLeido)].descripcion = "Comprobante de pago\nMonto: 29.000\nTitular: Ian Estefano Machuca Manez\nDestinatario: Tame Lake 358 Sa\nCBU o CVU: 000051040000000000001348\nAlias visible: \nCUIT: 30-71860370-2";
+      guardado(malLeido, "195252953746", 29500, null);
+      store["comprobantes/cw-" + hashCorto(malLeido)].descripcion = "Comprobante de pago\nMonto: 29.500\nTitular: Ian Estefano Machuca Manez\nDestinatario: Tame Lake 358 Sa\nCBU o CVU: 000051040000000000001348\nAlias visible: \nCUIT: 30-71860370-2";
       const recuperado = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-ceros" });
       const dMal = store["comprobantes/cw-" + hashCorto(malLeido)];
       ok("comprobante guardado como ajeno por los ceros: al cargar se recupera y paga el pedido", recuperado.body.ok && dMal.cuentaCobro === "alias3" && dMal.pedidoId === recuperado.body.pedidoId, { body: recuperado.body, dMal });
       // Un comprobante sin usar de antes del último pedido, o de antes de que empezara esta compra, es de
       // otra compra: no paga esta.
-      store["comprobantes/cw-viejo"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "viejo-66601", monto: 29000 }, urlFuente: "https://chatwoot/viejo.jpg", createdAt: "2026-01-01T12:00:00.000Z", pedidoId: null };
+      store["comprobantes/cw-viejo"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "viejo-66601", monto: 29500 }, urlFuente: "https://chatwoot/viejo.jpg", createdAt: "2026-01-01T12:00:00.000Z", pedidoId: null };
       const viejo = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-5" });
       ok("comprobante de una compra anterior: no paga esta", !viejo.body.ok && /falta el comprobante/.test(viejo.body.error), viejo.body);
       store["comprobantes/cw-viejo"].createdAt = "2998-12-31T00:00:00.000Z";
@@ -939,16 +939,16 @@ async function main() {
       delete store["comprobantes/cw-viejo"];
       // Lucía (conv. 2651, 19/11): transfirió y mandó el comprobante 37 segundos antes de que el bot empezara la
       // ficha. Quedaba afuera y el bot le pidió que lo reenviara dos veces. Hasta 30 minutos antes cuenta.
-      store["comprobantes/cw-lucia"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "189435275157", monto: 29000 }, urlFuente: "https://chatwoot/lucia.jpg", createdAt: "2998-12-31T23:59:23.000Z", pedidoId: null };
+      store["comprobantes/cw-lucia"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "189435275157", monto: 29500 }, urlFuente: "https://chatwoot/lucia.jpg", createdAt: "2998-12-31T23:59:23.000Z", pedidoId: null };
       const lucia = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-lucia", desdeCompra: LLEGO_RECIEN });
       ok("comprobante de segundos antes de la ficha: paga esta compra", lucia.body.ok && store["comprobantes/cw-lucia"].pedidoId === lucia.body.pedidoId, lucia.body);
       // Reenviado: cuenta desde el último envío, aunque la primera vez haya llegado mucho antes.
-      store["comprobantes/cw-reenviado"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "reenviado-88801", monto: 29000 }, urlFuente: "https://chatwoot/reenviado.jpg",
+      store["comprobantes/cw-reenviado"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "reenviado-88801", monto: 29500 }, urlFuente: "https://chatwoot/reenviado.jpg",
         createdAt: "2998-12-31T20:00:00.000Z", ultimoEnvio: "2999-01-01T00:00:05.000Z", pedidoId: null };
       const reenviado = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-reenviado", desdeCompra: LLEGO_RECIEN });
       ok("comprobante reenviado: cuenta desde que lo volvió a mandar", reenviado.body.ok && store["comprobantes/cw-reenviado"].pedidoId === reenviado.body.pedidoId, reenviado.body);
       // Uno que llegó mientras atendía el equipo: ese pedido lo carga el equipo a mano, el bot no lo usa.
-      store["comprobantes/cw-equipo"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "equipo-77701", monto: 29000 }, urlFuente: "https://chatwoot/equipo.jpg", createdAt: LLEGO_RECIEN, conEquipo: true, pedidoId: null };
+      store["comprobantes/cw-equipo"] = { telefono: "5491158696086", cuentaCobro: "alias3", comprobante: { numero: "equipo-77701", monto: 29500 }, urlFuente: "https://chatwoot/equipo.jpg", createdAt: LLEGO_RECIEN, conEquipo: true, pedidoId: null };
       const delEquipo = await pedido({ comprobanteUrl: undefined, idMensajeOrigen: "partes-7" });
       ok("comprobante que llegó con el equipo atendiendo: el bot no lo usa", !delEquipo.body.ok && /falta el comprobante/.test(delEquipo.body.error), delEquipo.body);
       delete store["comprobantes/cw-equipo"];
@@ -1026,7 +1026,7 @@ async function main() {
     const armado = await modificar({ idMensajeOrigen: "mod-5", items: [{ producto: "Elfbar Ice King", cantidad: 3, variante: "Peach" }] });
     const pa = store[`pedidos/${r.body.pedidoId}`];
     ok("armado sin pagar: el bot lo cambia, vuelve a pendiente y avisa al equipo", armado.body.ok && armado.body.cambiadoTrasArmado && armado.body.avisarAlEquipo && pa.estado === "pendiente" && pa.cambiadoTrasArmado && pa.items[0].cantidad === 3 && count() === antes, armado.body);
-    const pagado = await pedido({ comprobante: { numero: "pago-base", monto: 29000 } });
+    const pagado = await pedido({ comprobante: { numero: "pago-base", monto: 29500 } });
     const cambios = { pedidoId: pagado.body.pedidoId, telefono: "5491158696086", items: [{ producto: "Elfbar Ice King", cantidad: 2, variante: "Peach" }] };
     // Pagado sin armar (Melia, conv. 3058): el bot lo cambia; si sube el total, primero transfiere la diferencia.
     const vistaPagado = await llamar(api.agentPedido, { method: "POST", body: { ...cambios, preview: true } });

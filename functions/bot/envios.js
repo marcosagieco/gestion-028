@@ -9,7 +9,7 @@ const { normalizar, normalizarTelefono } = require("./texto");
 // El 19/11 se pasó por error a Miñones 2061, que es la casa de Lucio, no el depósito: se volvió a Libertador.
 const DEPOSITO = { lat: -34.55359497285959, lng: -58.4523699884262 };
 const TARIFA_POR_KM = 1000;
-const MINIMO_ENVIO = 3000;
+const MINIMO_ENVIO = 3500; // Lucio, 21/12 (antes $3.000)
 const PRECIO_ENVIO_SEGURO = 1990; // solo flash (Uber)
 const CORREO = { sucursal: 19000, domicilio: 29000 }; // lo paga el cliente a Vía Cargo al recibir
 
