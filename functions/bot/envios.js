@@ -239,7 +239,8 @@ function precioFlash(op, km) {
   const tramos = tramosFlash(op);
   if (!tramos) return null;
   const tramo = tramos.find((t) => km <= t.hasta);
-  return tramo ? { monto: tramo.monto } : { lejos: true, maxKm: tramos[tramos.length - 1].hasta };
+  // El mínimo de envío vale también para el Flash (Lucio, 21/12): un tramo más barato se cobra $3.500.
+  return tramo ? { monto: Math.max(tramo.monto, MINIMO_ENVIO) } : { lejos: true, maxKm: tramos[tramos.length - 1].hasta };
 }
 
 module.exports = {
