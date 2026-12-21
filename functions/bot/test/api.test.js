@@ -93,6 +93,16 @@ async function main() {
     ok("envíos: la moto usa la ruta más rápida aunque tenga más km", rapida.km > corta.km && rapida.monto >= corta.monto, { corta, rapida });
     ok("envíos: el Flash sigue con el camino más corto", rapida.kmFlash === corta.kmFlash && corta.kmFlash === corta.km, { corta, rapida });
   }
+  // Martu (19/12): «Santa Fe 1495 2 G (en la esquina de santa fe y parana)» en Recoleta se ubicaba en la ciudad de Santa Fe.
+  {
+    const { ubicar } = require("../envios");
+    const conBarrio = await ubicar("Santa Fe 1495, Recoleta, piso 2 G, en la esquina de Santa Fe y Paraná");
+    const sinBarrio = await ubicar("Santa Fe 1495 2 G (en la esquina de santa fe y parana)");
+    const rosario = await ubicar("Bv. Pellegrini 1200, Rosario");
+    ok("envíos: una calle con nombre de ciudad cae en CABA y llega la moto", conBarrio.esCABA && conBarrio.cubiertoMoto && conBarrio.km < 20, conBarrio);
+    ok("envíos: sin barrio y con la esquina entre paréntesis, también", sinBarrio.esCABA && sinBarrio.cubiertoMoto && sinBarrio.kmFlash < 20, sinBarrio);
+    ok("envíos: una dirección de otra ciudad sigue lejos", !rosario.cubiertoMoto && rosario.kmFlash > 200, rosario);
+  }
   {
     const r = await llamar(api.agentCotizarEnvio, { query: { direccion: "Maipú 1000, Olivos" } });
     ok("cotizar_envio: Olivos cubierto, con efectivo y con monto", r.body.cubiertoMoto && r.body.admiteEfectivo && r.body.monto >= 3000, r.body);

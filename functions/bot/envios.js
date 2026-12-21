@@ -109,13 +109,48 @@ async function kmPorCalle(destino) {
 
 // Ubica la dirección y resuelve todo lo que depende de ella. La moto cubre CABA (menos BARRIOS_SIN_MOTO) y el
 // Corredor Norte (zona B); en toda esa zona se puede pagar al recibir. null si Google no la ubica.
-async function ubicar(direccion) {
-  if (!String(direccion || "").trim()) return null;
+async function geocodificar(direccion) {
   const { data } = await axios.get("https://maps.googleapis.com/maps/api/geocode/json", {
     params: { address: direccion, key: GOOGLE_MAPS_KEY, region: "ar", components: "country:AR" },
     timeout: 8000,
   });
-  const r = data.results && data.results[0];
+  return (data.results && data.results[0]) || null;
+}
+
+// Lo que el cliente agrega para el repartidor («(en la esquina de Santa Fe y Paraná)», «entre X e Y», «ref: …») no
+// es la dirección y confunde a Google: se saca antes de ubicarla. Solo si antes ya está la altura, así una calle
+// como «Entre Ríos 1200» queda entera.
+function limpiarDireccion(texto) {
+  let t = String(texto || "").replace(/\([^)]*\)/g, " ");
+  const corte = t.search(/[,\s]\s*(en la esquina|esquina|entre|ref(erencias?)?\b)/i);
+  if (corte > 0 && /\d/.test(t.slice(0, corte))) t = t.slice(0, corte);
+  return t.replace(/\s+/g, " ").replace(/[\s,]+$/, "").trim();
+}
+
+// Varias calles de CABA se llaman como una ciudad (Santa Fe, Córdoba, Paraná, Corrientes…). Martu, 19/12: «Santa Fe
+// 1495 2 G (en la esquina de santa fe y parana)», en Recoleta, Google la ubicó en la ciudad de Santa Fe (459 km) y el
+// bot le dijo que no llegaban ni la moto ni el Flash. Si cae lejos (fuera del AMBA) y la ciudad que encontró es en
+// realidad el nombre de la calle, o el cliente nombró un barrio de la cobertura, se busca de nuevo en CABA. Una
+// dirección de verdad lejana («Bv. Pellegrini 1200, Rosario») no se toca.
+const AMBA_KM = 60;
+async function geocodificarEnCobertura(direccion) {
+  const r = await geocodificar(direccion);
+  if (!r || haversineKm(DEPOSITO, r.geometry.location) <= AMBA_KM) return r;
+  const texto = normalizar(direccion);
+  const calle = normalizar(direccion.split(/\d/)[0]).replace(/\b(av|avda|avenida|calle)\b/g, " ").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  const ciudades = (r.address_components || [])
+    .filter((c) => c.types.some((t) => ["locality", "administrative_area_level_1", "administrative_area_level_2"].includes(t)))
+    .map((c) => normalizar(c.long_name));
+  const calleComoCiudad = !!calle && ciudades.includes(calle);
+  const nombraCobertura = Object.keys(BARRIO_A_ZONA).some((b) => new RegExp("\\b" + b + "\\b").test(texto)) || /\bcaba\b|capital federal/.test(texto);
+  if (!calleComoCiudad && !nombraCobertura) return r;
+  const enCABA = await geocodificar(`${direccion}, Ciudad Autónoma de Buenos Aires`);
+  return enCABA && haversineKm(DEPOSITO, enCABA.geometry.location) <= AMBA_KM ? enCABA : r;
+}
+
+async function ubicar(direccion) {
+  if (!String(direccion || "").trim()) return null;
+  const r = await geocodificarEnCobertura(limpiarDireccion(direccion) || String(direccion).trim());
   if (!r) return null;
   const componentes = r.address_components || [];
   const barrios = componentes
@@ -207,4 +242,5 @@ function precioFlash(op, km) {
   return tramo ? { monto: tramo.monto } : { lejos: true, maxKm: tramos[tramos.length - 1].hasta };
 }
 
-module.exports = { PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, puedeRetirar, tramosFlash, precioFlash };
+module.exports = {
+  limpiarDireccion, PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, puedeRetirar, tramosFlash, precioFlash };

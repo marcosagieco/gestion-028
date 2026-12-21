@@ -77,6 +77,11 @@ const DIRECCIONES = {
   "Alberdi 6000, Mataderos": { lat: -34.6550, lng: -58.5000, c: [comp("Mataderos", "neighborhood"), CABA] },
   "Mozart 3000, Villa Lugano": { lat: -34.6800, lng: -58.4700, c: [comp("Villa Lugano", "neighborhood"), CABA] },
   "Maipú 1000, Olivos": { lat: -34.5100, lng: -58.4900, c: [comp("Olivos", "locality"), comp("Vicente López", "administrative_area_level_2"), PBA] },
+  // Calles con nombre de ciudad (19/12): sin «CABA», Google las manda a esa ciudad.
+  "Santa Fe 1495, Recoleta, piso 2 G, Ciudad Autónoma": { lat: -34.5960, lng: -58.3880, c: [comp("Avenida Santa Fe", "route"), comp("Recoleta", "neighborhood"), CABA] },
+  "Santa Fe 1495 2 G, Ciudad Autónoma": { lat: -34.5960, lng: -58.3880, c: [comp("Avenida Santa Fe", "route"), comp("Recoleta", "neighborhood"), CABA] },
+  "Santa Fe 1495": { lat: -31.6300, lng: -60.7000, c: [comp("Santa Fe", "locality"), comp("La Capital", "administrative_area_level_2"), comp("Santa Fe", "administrative_area_level_1")] },
+  "Bv. Pellegrini 1200, Rosario": { lat: -32.9550, lng: -60.6500, c: [comp("Rosario", "locality"), comp("Santa Fe", "administrative_area_level_1")] },
   "Centenario 500, San Isidro": { lat: -34.4700, lng: -58.5100, c: [comp("San Isidro", "locality"), comp("San Isidro", "administrative_area_level_2"), PBA] },
 };
 const paginasWeb = {};
