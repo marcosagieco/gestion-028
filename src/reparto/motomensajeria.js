@@ -1,6 +1,6 @@
 // Tarifa de la motomensajería tercerizada que reparte en moto: cobra $1000 por kilómetro REAL
 // manejado (por calle, no en línea recta) desde el depósito hasta la dirección de entrega, con un
-// mínimo de $3000 por envío. Se usa para armar el historial de "cuánto se le debe" en RepartoMoto
+// mínimo de $3500 por envío (era $3000 hasta el 22/12/2026). Se usa para armar el historial de "cuánto se le debe" en RepartoMoto
 // — no tiene nada que ver con el precio de la venta al cliente.
 //
 // La medición real (medirCostoMotomensajeriaReal) se hace UNA sola vez, al marcar la entrega (ver
@@ -12,7 +12,7 @@ import { DEPOSITO_ORIGEN } from './zonas';
 import { getRouteDistanceKm } from './routesApi';
 
 const TARIFA_POR_KM = 1000;
-const MINIMO_POR_ENVIO = 3000;
+export const MINIMO_POR_ENVIO = 3500;
 
 const aplicarTarifa = (km) => Math.max(km * TARIFA_POR_KM, MINIMO_POR_ENVIO);
 

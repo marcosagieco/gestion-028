@@ -6,7 +6,7 @@ import { X, ArrowLeft, Image as ImageIcon, Loader2, AlertTriangle, CheckCircle2,
 import CorregirCobroModal from './CorregirCobroModal';
 import { METODO_POR_ID, diaLocal, formatARS, formatUSD, labelMetodo, labelPago } from './cobro';
 import { repartidorConfig, repartidorDe } from './repartidores';
-import { costoMotomensajeriaEstimado, medirCostoMotomensajeriaReal } from './motomensajeria';
+import { costoMotomensajeriaEstimado, medirCostoMotomensajeriaReal, MINIMO_POR_ENVIO } from './motomensajeria';
 
 // Cierre de caja con cada motomensajero, con la misma forma que el cierre que se armaba a mano y se
 // mandaba por WhatsApp:
@@ -149,7 +149,7 @@ function cuentaPendiente(pedidos, repartidorId, movimientos, dia = null) {
   const viajes = abiertas
     .filter(p => !p.motomensajeria || p.motomensajeria.pagado === false)
     .map(p => {
-      const m = p.motomensajeria || costoMotomensajeriaEstimado(p.direccion) || { km: 0, monto: 3000 }; // sin coordenadas: el mínimo
+      const m = p.motomensajeria || costoMotomensajeriaEstimado(p.direccion) || { km: 0, monto: MINIMO_POR_ENVIO }; // sin coordenadas: el mínimo
       return { p, monto: m.monto || 0, km: m.km || 0, estimado: !p.motomensajeria || m.exacto === false, sinGuardar: !p.motomensajeria };
     });
   const viajePorId = Object.fromEntries(viajes.map(v => [v.p.id, v]));
@@ -766,7 +766,7 @@ export default function CierreCaja({ dm, db, pedidos, repartidores, puedeCerrar 
                   {c.dolares.map((f, i) => fila(`usd${i}`, lugar(f.p), formatUSD(f.monto), { ayuda: 'en dólares (va aparte)' + corregido(f.p), p: f.p, pedido: f.p, corregir: puedeCerrar ? f.p : null }))}
                 </>)}
 
-              {plegable('viajes', '🛵 Viajes que le pagás', `${esCompu ? 'Se descuentan de lo que te tiene que dar. ' : ''}$1.000 por km (Google Maps), mínimo $3.000${c.totalGastos ? ' · más gastos' : ''}`,
+              {plegable('viajes', '🛵 Viajes que le pagás', `${esCompu ? 'Se descuentan de lo que te tiene que dar. ' : ''}$1.000 por km (Google Maps), mínimo $3.500${c.totalGastos ? ' · más gastos' : ''}`,
                 formatARS(c.totalEnvios), <>
                   {c.viajes.map(v => fila(v.p.id, lugar(v.p), formatARS(v.monto), { ayuda: `${Math.round(v.km * 10) / 10} km${v.estimado ? (errorMedir[v.p.id] ? ` · estimado, no se pudo medir (${errorMedir[v.p.id].slice(0, 90)})` : ' · estimado (midiendo de nuevo…)') : ''}${ajustado(v.p)} · cobró: ${comoPago(v.p)}${corregido(v.p)}`, pedido: v.p, corregir: puedeCerrar ? v.p : null, ajustar: puedeCerrar ? v : null, medir: puedeCerrar && v.estimado && errorMedir[v.p.id] ? v : null }))}
                   {c.movs.filter(esExtra).map(m => fila(m.id, tituloExtra(m), formatARS(m.monto), { ayuda: m.tipo === 'viaje' ? `viaje aparte${m.km ? ` · ${Math.round(m.km * 10) / 10} km` : ''}${m.automatico ? ' · lo anotó la moto al no poder entregar' : ' · anotado a mano'}` : 'gasto anotado a mano', borrar: puedeCerrar ? () => borrarMov(m) : null }))}

@@ -16,9 +16,9 @@ import {
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS as DndCSS } from '@dnd-kit/utilities';
 import { loadGoogleMaps, MAP_DARK_STYLE, MAP_LIGHT_STYLE } from './reparto/googleMapsLoader';
-import { ZONAS_POR_ID, DEPOSITO_ORIGEN } from './reparto/zonas';
+import { ZONAS_POR_ID, DEPOSITO_ORIGEN, direccionCorta } from './reparto/zonas';
 import { computeRecorrido, ordenAPersistir } from './reparto/recorridoEngine';
-import { costoMotomensajeriaDe, costoMotomensajeriaEstimado, medirCostoMotomensajeriaReal } from './reparto/motomensajeria';
+import { costoMotomensajeriaDe, costoMotomensajeriaEstimado, medirCostoMotomensajeriaReal, MINIMO_POR_ENVIO } from './reparto/motomensajeria';
 import { esDelRepartidor, repartidorConfig, REPARTIDOR_DEFAULT } from './reparto/repartidores';
 import CobroEntregaModal from './reparto/CobroEntregaModal';
 import CierreCaja from './reparto/CierreCaja';
@@ -97,11 +97,11 @@ const montoVenta = (pedido) => pedido.venta?.items?.reduce((s, it) => s + (it.pr
 // — pensado para dedo/pulgar en la calle, botones grandes.
 function ConfirmModal({ dm, title, text, confirmLabel = 'Aceptar', onConfirm, onCancel }) {
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 animate-in fade-in duration-150"
+    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
       style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }}
       onClick={onCancel}>
-      <div onClick={e => e.stopPropagation()}
-        className={`w-full max-w-xs rounded-3xl border p-5 shadow-2xl animate-in zoom-in-95 duration-150 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
+      <div onClick={e => e.stopPropagation()} style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
+        className={`w-full sm:max-w-xs rounded-t-3xl sm:rounded-3xl border p-5 shadow-2xl animate-in zoom-in-95 duration-150 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         {title && <p className={`text-lg font-black text-center mb-1.5 ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{title}</p>}
         {text && <p className={`text-sm text-center leading-snug mb-4 ${dm ? 'text-zinc-400' : 'text-zinc-600'}`}>{text}</p>}
         <div className="flex flex-col gap-2 mt-1">
@@ -138,11 +138,11 @@ function EntregaFallidaModal({ dm, pedido, onConfirm, onCancel }) {
     </button>
   );
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 animate-in fade-in duration-150"
+    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
       style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(2px)' }}
       onClick={onCancel}>
-      <div onClick={e => e.stopPropagation()}
-        className={`w-full max-w-sm rounded-3xl border p-5 shadow-2xl animate-in zoom-in-95 duration-150 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
+      <div onClick={e => e.stopPropagation()} style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
+        className={`w-full sm:max-w-sm max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 shadow-2xl animate-in zoom-in-95 duration-150 ${dm ? 'bg-[#161616] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
         <p className={`text-lg font-black text-center mb-1.5 ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>¿Por qué no se pudo entregar?</p>
         <p className={`text-sm text-center leading-snug mb-1 ${dm ? 'text-zinc-400' : 'text-zinc-600'}`}>{pedido.direccion?.texto}</p>
         <p className={`text-xs text-center leading-snug mb-3 ${dm ? 'text-amber-300/80' : 'text-amber-700'}`}>El pedido se cancela y sale de tu recorrido.</p>
@@ -187,10 +187,10 @@ function PreviewStopRow({ dm, pedido, index }) {
       className={`rounded-xl border p-3 flex items-center gap-3 ${dm ? 'bg-[#141414] border-white/[0.07]' : 'bg-white border-zinc-200'}`}>
       <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm font-black flex-shrink-0 ${dm ? 'bg-white/[0.08] text-zinc-300' : 'bg-zinc-100 text-zinc-600'}`}>{index + 1}</span>
       <div className="min-w-0 flex-1">
-        <p className={`text-sm font-bold truncate ${dm ? 'text-zinc-200' : 'text-zinc-800'}`}>{pedido.direccion?.texto}</p>
+        <p className={`text-sm font-bold truncate ${dm ? 'text-zinc-200' : 'text-zinc-800'}`}>{direccionCorta(pedido.direccion?.texto)}</p>
         {zona && <span className={`text-[10px] font-bold ${caliente ? 'text-red-400' : 'text-sky-400'}`}>{zona.nombre.replace(/^Zona \S+ — /, '')}</span>}
       </div>
-      <button {...attributes} {...listeners} className={`p-2 -m-1 rounded-lg flex-shrink-0 cursor-grab active:cursor-grabbing touch-none ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-300 hover:text-zinc-600 hover:bg-zinc-100'}`}>
+      <button {...attributes} {...listeners} aria-label="Mantener apretado para mover" className={`p-2.5 -m-1.5 rounded-lg flex-shrink-0 cursor-grab active:cursor-grabbing touch-none ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-300 hover:text-zinc-600 hover:bg-zinc-100'}`}>
         <GripVertical size={18}/>
       </button>
     </div>
@@ -229,7 +229,7 @@ function RestoStopRow({ dm, pedido, index, expanded, onToggleExpand, entregandoI
               </span>
             )}
           </div>
-          <p className={`text-base font-bold leading-snug ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{pedido.direccion.texto}</p>
+          <p className={`text-base font-bold leading-snug break-words ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{direccionCorta(pedido.direccion.texto)}</p>
           {pedido.direccion.referencias && <p className={`text-sm mt-0.5 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>{pedido.direccion.referencias}</p>}
           <button onClick={onToggleExpand}
             className={`flex items-center gap-1.5 text-base font-bold mt-2 ${dm ? 'text-zinc-400 hover:text-zinc-200' : 'text-zinc-500 hover:text-zinc-800'}`}>
@@ -239,21 +239,21 @@ function RestoStopRow({ dm, pedido, index, expanded, onToggleExpand, entregandoI
             <p className={`text-base mt-2 whitespace-pre-wrap rounded-lg p-2.5 ${dm ? 'bg-white/[0.03] text-zinc-400' : 'bg-zinc-50 text-zinc-600'}`}>{pedido.mensaje}</p>
           )}
         </div>
-        <button {...attributes} {...listeners} className={`p-2 -m-1 rounded-lg flex-shrink-0 cursor-grab active:cursor-grabbing touch-none ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-300 hover:text-zinc-600 hover:bg-zinc-100'}`}>
+        <button {...attributes} {...listeners} aria-label="Mantener apretado para mover" className={`p-2.5 -m-1.5 rounded-lg flex-shrink-0 cursor-grab active:cursor-grabbing touch-none ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-300 hover:text-zinc-600 hover:bg-zinc-100'}`}>
           <GripVertical size={18}/>
         </button>
       </div>
       <div className="flex gap-2 mt-3">
         <a href={comoLlegarUrl(pedido.direccion)} target="_blank" rel="noopener noreferrer"
-          className={`flex-1 h-11 rounded-xl font-bold text-sm transition-all active:scale-[0.97] flex items-center justify-center gap-1.5 ${dm ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/10' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>
+          className={`flex-1 min-w-0 h-12 rounded-xl font-bold text-sm transition-all active:scale-[0.97] flex items-center justify-center gap-1.5 ${dm ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/10' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>
           <Navigation size={15}/> Cómo llegar
         </a>
         <button onClick={onConfirmEntrega} disabled={!!entregandoId}
-          className="flex-1 h-11 rounded-xl font-bold text-sm text-white transition-all active:scale-[0.97] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 flex items-center justify-center gap-1.5">
+          className="flex-1 min-w-0 h-12 rounded-xl font-bold text-sm text-white transition-all active:scale-[0.97] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 flex items-center justify-center gap-1.5">
           <CheckCircle2 size={15}/> Entregado
         </button>
         <button onClick={onFallida} disabled={marcandoFallidaId === pedido.id} title="No pude entregar"
-          className={`flex-shrink-0 h-11 w-11 rounded-xl border transition-all active:scale-[0.97] disabled:opacity-50 flex items-center justify-center ${dm ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10' : 'border-amber-200 text-amber-600 hover:bg-amber-50'}`}>
+          className={`flex-shrink-0 h-12 w-12 rounded-xl border transition-all active:scale-[0.97] disabled:opacity-50 flex items-center justify-center ${dm ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10' : 'border-amber-200 text-amber-600 hover:bg-amber-50'}`}>
           <AlertTriangle size={16}/>
         </button>
       </div>
@@ -651,7 +651,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
         medirCostoMotomensajeriaReal(pedido.direccion)
           .catch(() => null)
           .then(costo => {
-            const valor = costo || costoMotomensajeriaEstimado(pedido.direccion) || { km: 0, monto: 3000 };
+            const valor = costo || costoMotomensajeriaEstimado(pedido.direccion) || { km: 0, monto: MINIMO_POR_ENVIO };
             return addDoc(collection(db, 'cajaMovimientos'), {
               repartidor, tipo: 'viaje', monto: valor.monto || 0, km: valor.km || 0, pedidoId: pedido.id,
               nota: `${(pedido.direccion?.texto || pedido.cliente || 'Sin dirección').split(',')[0].trim()} — fue y no pudo entregar: ${motivo.trim()}`,
@@ -722,25 +722,25 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
   };
 
   return (
-    <div className={`min-h-screen ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+    <div className={`reparto-movil min-h-screen ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
       <div className={`sticky top-0 z-20 border-b backdrop-blur-xl ${dm ? 'bg-[#101010]/90 border-white/[0.06]' : 'bg-white/90 border-zinc-200'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#6366f1' }}><Bike size={16} className="text-white" /></div>
             <div className="min-w-0">
               <p className="font-black text-base tracking-tight truncate leading-tight">Mi Recorrido</p>
               {/* Con dos repartidores, el nombre y la hora de salida evitan que alguien reparta
                   por la pantalla del otro (los links son parecidos). */}
-              <p className="text-[11px] font-bold text-zinc-500 leading-tight">{yo.nombre} · sale {yo.salida}</p>
+              <p className="text-[11px] font-bold text-zinc-500 leading-tight whitespace-nowrap truncate">{yo.nombre} · {yo.salida}</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 flex-shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1.5 flex-shrink-0">
             {/* Norman se marca activo/inactivo acá — no bloquea nada del flujo, es solo para que
                 depósito sepa si está disponible (se ve reflejado en /pedidos/reparto). */}
             {/* Inactivo: no reacciona al toque — la única forma de volver a Activo es "Salí a
                 repartir", nunca tocando este botón de nuevo. */}
             <button onClick={handleToggleActivo} disabled={togglingActivo || !repartidorActivo}
-              className={`flex items-center gap-1.5 h-8 pl-2 pr-3 rounded-full text-xs font-bold transition-all active:scale-[0.97] disabled:opacity-60 ${
+              className={`flex items-center gap-1.5 h-8 pl-2 pr-2.5 sm:pr-3 mr-0.5 sm:mr-0 rounded-full text-xs font-bold transition-all active:scale-[0.97] disabled:opacity-60 ${
                 repartidorActivo
                   ? (dm ? 'bg-emerald-500/10 text-emerald-400' : 'bg-emerald-100 text-emerald-700')
                   : (dm ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-200 text-zinc-600')
@@ -749,19 +749,19 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
               {togglingActivo ? '...' : (repartidorActivo ? 'Activo' : 'Inactivo')}
             </button>
             <button onClick={() => setShowCierre(true)} title="Mi caja"
-              className={`p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}><Wallet size={19}/></button>
+              className={`p-2 sm:p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100'}`}><Wallet size={20}/></button>
             <button onClick={() => setShowHistorial(true)} title="Historial de entregas"
-              className={`p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}><History size={19}/></button>
+              className={`p-2 sm:p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100'}`}><History size={20}/></button>
             <button onClick={() => setDm(v => !v)} title={dm ? 'Modo claro' : 'Modo oscuro'}
-              className={`p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}>{dm ? <Sun size={19}/> : <Moon size={19}/>}</button>
+              className={`p-2 sm:p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100'}`}>{dm ? <Sun size={20}/> : <Moon size={20}/>}</button>
           </div>
         </div>
       </div>
 
       {/* Mapa */}
-      <div ref={mapDivRef} className="w-full h-[38vh] bg-zinc-900" />
+      <div ref={mapDivRef} className={`w-full bg-zinc-900 ${stopsOrdenadas.length === 0 ? 'h-[26vh]' : (enCalle ? 'h-[30vh]' : 'h-[34vh]')} sm:h-[38vh]`} />
 
-      <div className="px-4 py-4 space-y-3" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}>
+      <div className="px-3 sm:px-4 py-3 sm:py-4 space-y-3 max-w-xl mx-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}>
 
         {stopsOrdenadas.length === 0 ? (
           <div className={`rounded-3xl border-2 border-dashed p-10 flex flex-col items-center justify-center gap-3 text-center ${dm ? 'border-white/[0.08] bg-white/[0.02]' : 'border-zinc-200 bg-zinc-50'}`}>
@@ -779,7 +779,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
                 esas acciones aparecen recién cuando el recorrido pasa a estar activo. Sí se puede
                 arrastrar para acomodar el orden a gusto antes de salir. */}
             <div className="space-y-2 mt-3">
-              <span className={`text-[11px] font-black uppercase tracking-widest px-1 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>Recorrido de hoy ({stopsOrdenadas.length}) · mantené apretado para reordenar</span>
+              <p className={`text-[11px] font-black uppercase tracking-widest px-1 leading-relaxed ${dm ? 'text-zinc-500' : 'text-zinc-400'}`}>Recorrido de hoy ({stopsOrdenadas.length}) <span className="normal-case tracking-normal font-bold">· mantené apretado ⠿ para reordenar</span></p>
               <DndContext sensors={dragSensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={stopsOrdenadas.map(p => p.id)} strategy={verticalListSortingStrategy}>
                   <div className="space-y-2">
@@ -796,7 +796,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
         {/* Próxima parada: bien grande, arriba de todo, imposible de confundir — recién visible
             una vez que el recorrido está activo (tocó "Salí a repartir"). */}
         {enCalle && proxima && (
-          <div className={`rounded-3xl border-2 p-5 ${dm ? 'bg-indigo-500/[0.08] border-indigo-500/40' : 'bg-indigo-50 border-indigo-300'}`}>
+          <div className={`rounded-3xl border-2 p-4 sm:p-5 ${dm ? 'bg-indigo-500/[0.08] border-indigo-500/40' : 'bg-indigo-50 border-indigo-300'}`}>
             <div className="flex items-center gap-2 mb-3">
               <span className="w-9 h-9 rounded-xl bg-[#6366f1] text-white flex items-center justify-center font-black text-lg flex-shrink-0">1</span>
               <span className={`text-xs font-black uppercase tracking-widest ${dm ? 'text-indigo-300' : 'text-indigo-600'}`}>Próxima parada</span>
@@ -807,7 +807,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
                 <AlertTriangle size={11}/> {proxima.intentosFallidos.length === 1 ? '1 intento fallido' : `${proxima.intentosFallidos.length} intentos fallidos`}
               </span>
             )}
-            <p className={`text-2xl font-black leading-snug ${dm ? 'text-zinc-50' : 'text-zinc-900'}`}>{proxima.direccion.texto}</p>
+            <p className={`text-[22px] sm:text-2xl font-black leading-snug break-words ${dm ? 'text-zinc-50' : 'text-zinc-900'}`}>{direccionCorta(proxima.direccion.texto)}</p>
             {proxima.direccion.referencias && <p className={`text-base mt-1 ${dm ? 'text-zinc-400' : 'text-zinc-600'}`}>{proxima.direccion.referencias}</p>}
             <p className={`text-sm font-bold mt-1 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>{ZONAS_POR_ID[proxima.direccion.zona]?.nombre.replace(/^Zona \S+ — /, '')}</p>
 
@@ -851,7 +851,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
             parada") no participa acá — se puede reordenar libremente todo lo demás. */}
         {enCalle && resto.length > 0 && (
           <div className="space-y-2.5">
-            <span className={`text-[11px] font-black uppercase tracking-widest px-1 ${dm ? 'text-zinc-600' : 'text-zinc-400'}`}>Después ({resto.length}) · mantené apretado para reordenar</span>
+            <p className={`text-[11px] font-black uppercase tracking-widest px-1 leading-relaxed ${dm ? 'text-zinc-500' : 'text-zinc-400'}`}>Después ({resto.length}) <span className="normal-case tracking-normal font-bold">· mantené apretado ⠿ para reordenar</span></p>
             <DndContext sensors={dragSensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={resto.map(p => p.id)} strategy={verticalListSortingStrategy}>
                 <div className="space-y-2.5">
@@ -869,7 +869,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
       </div>
 
       {toast && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 z-50 border max-w-[90vw] ${toast.type === 'error' ? 'bg-red-600/95 border-red-500 text-white' : 'bg-zinc-900/95 border-white/10 text-white'}`}>
+        <div style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }} className={`fixed left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 z-50 border max-w-[90vw] ${toast.type === 'error' ? 'bg-red-600/95 border-red-500 text-white' : 'bg-zinc-900/95 border-white/10 text-white'}`}>
           {toast.type === 'error' ? <XCircle size={16}/> : <CheckCircle2 size={16} className="text-emerald-400"/>}
           <span className="text-sm font-medium">{toast.message}</span>
         </div>
@@ -896,7 +896,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
 
       {showHistorial && (
         <div className={`fixed inset-0 z-[200] flex flex-col ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
-          <div className={`sticky top-0 z-10 border-b flex items-center gap-3 px-4 h-14 flex-shrink-0 ${dm ? 'bg-[#101010]/90 border-white/[0.06] backdrop-blur-xl' : 'bg-white/90 border-zinc-200 backdrop-blur-xl'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+          <div className={`sticky top-0 z-10 border-b flex items-center gap-3 px-4 min-h-14 flex-shrink-0 ${dm ? 'bg-[#101010]/90 border-white/[0.06] backdrop-blur-xl' : 'bg-white/90 border-zinc-200 backdrop-blur-xl'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
             <button onClick={() => setShowHistorial(false)} className={`p-2 -ml-2 rounded-lg transition-colors ${dm ? 'text-zinc-400 hover:bg-white/[0.06]' : 'text-zinc-500 hover:bg-zinc-100'}`}><X size={22}/></button>
             <p className="font-black text-lg tracking-tight">Historial de entregas</p>
           </div>
@@ -952,7 +952,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
                     <div key={p.id} className={`rounded-2xl border p-4 ${dm ? 'bg-[#141414] border-white/[0.07]' : 'bg-white border-zinc-200'}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <p className={`text-lg font-bold leading-snug ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{p.direccion?.texto}</p>
+                          <p className={`text-lg font-bold leading-snug break-words ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{direccionCorta(p.direccion?.texto)}</p>
                           <p className={`flex items-center gap-1 text-sm font-bold mt-1 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>
                             <Clock size={13}/> {formatHora(p.entregadoEn || p.finalizadoAt)}
                           </p>
@@ -973,7 +973,7 @@ export default function RepartoMoto({ repartidor = REPARTIDOR_DEFAULT }) {
                         </div>
                       </div>
                       {/* Plata de la motomensajería por este envío: $1000/km real manejado desde el
-                          depósito, mínimo $3000 — ver reparto/motomensajeria.js. Si todavía no hay
+                          depósito, mínimo $3500 — ver reparto/motomensajeria.js. Si todavía no hay
                           medición real guardada (pedidos viejos, o falló la llamada a Google en su
                           momento), se avisa "aprox." y se usa línea recta como respaldo. */}
                       {moto && (

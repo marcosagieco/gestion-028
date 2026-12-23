@@ -57,6 +57,19 @@ export const ZONAS = [
   },
 ];
 
+// Dirección para mostrar en pantalla (sobre todo en el celular): saca el código postal y el
+// "Cdad. Autónoma de Buenos Aires" del final, que ocupan dos renglones y no ayudan a ubicarse.
+// Es solo visual: "Cómo llegar" y lo que se guarda siguen usando la dirección completa.
+export const direccionCorta = (texto) => {
+  if (!texto) return texto;
+  const corta = String(texto)
+    .replace(/,?\s*C?\d{4}[A-Z]{0,3}\s+(Cdad\.|Ciudad)\s+Aut[oó]noma\s+de\s+Buenos\s+Aires\s*$/i, '')
+    .replace(/,?\s*(Cdad\.|Ciudad)\s+Aut[oó]noma\s+de\s+Buenos\s+Aires\s*$/i, '')
+    .replace(/,?\s*CABA\s*$/i, '')
+    .trim();
+  return corta || texto;
+};
+
 export const ZONAS_POR_ID = Object.fromEntries(ZONAS.map(z => [z.id, z]));
 
 export const getZonaTemperatura = (zonaId) => ZONAS_POR_ID[zonaId]?.temperatura || null;

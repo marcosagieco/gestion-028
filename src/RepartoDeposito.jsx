@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS as DndCSS } from '@dnd-kit/utilities';
-import { ZONAS, ZONAS_POR_ID, DEPOSITO_ORIGEN } from './reparto/zonas';
+import { ZONAS, ZONAS_POR_ID, DEPOSITO_ORIGEN, direccionCorta } from './reparto/zonas';
 import { computeRecorrido, ordenAPersistir } from './reparto/recorridoEngine';
 import { REPARTIDORES, REPARTIDOR_DEFAULT, repartidorConfig, repartidorDe, esDelRepartidor, otrosRepartidores } from './reparto/repartidores';
 import { loadGoogleMaps, MAP_DARK_STYLE, MAP_LIGHT_STYLE } from './reparto/googleMapsLoader';
@@ -204,7 +204,7 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
 
   return (
     <div ref={setNodeRef} style={style} onMouseEnter={() => onHoverStart(pedido.id)} onMouseLeave={() => onHoverEnd(pedido.id)}
-      className={`p-4 transition-colors ${locked ? (dm ? 'bg-indigo-500/[0.06]' : 'bg-indigo-50') : (dm ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50')}`}>
+      className={`p-3.5 sm:p-4 transition-colors ${locked ? (dm ? 'bg-indigo-500/[0.06]' : 'bg-indigo-50') : (dm ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50')}`}>
       <div className="flex items-start gap-3">
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-black flex-shrink-0 ${locked ? 'bg-indigo-500 text-white' : (dm ? 'bg-white/[0.08] text-zinc-300' : 'bg-zinc-100 text-zinc-600')}`}>
           {index + 1}
@@ -246,10 +246,10 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
                   if (data.zonaSugerida) setZonaEdit(data.zonaSugerida);
                 }} />
               <input value={referencias} onChange={e => setReferencias(e.target.value)} placeholder="Piso, depto, timbre, portón negro..."
-                className={`h-9 border rounded-lg px-2.5 w-full text-xs outline-none transition-all ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100 placeholder-zinc-600' : 'bg-white border-zinc-200 text-zinc-900'}`} />
+                className={`h-11 sm:h-9 border rounded-lg px-2.5 w-full text-xs outline-none transition-all ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100 placeholder-zinc-600' : 'bg-white border-zinc-200 text-zinc-900'}`} />
               <div className="relative">
                 <select value={zonaEdit} onChange={e => setZonaEdit(e.target.value)}
-                  className={`h-9 appearance-none w-full border rounded-lg px-2.5 pr-8 text-xs outline-none cursor-pointer ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'}`}>
+                  className={`h-11 sm:h-9 appearance-none w-full border rounded-lg px-2.5 pr-8 text-xs outline-none cursor-pointer ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'}`}>
                   <option value="">-- Sin zona --</option>
                   {ZONAS.map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
                 </select>
@@ -258,11 +258,11 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
               {errorDireccion && <p className="text-xs font-semibold text-red-400">{errorDireccion}</p>}
               <div className="flex gap-2">
                 <button onClick={guardarDireccion} disabled={savingDireccion || !direccionTexto.trim()}
-                  className="flex-1 h-8 rounded-lg font-bold text-xs text-white transition-all active:scale-[0.97] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50">
+                  className="flex-1 h-11 sm:h-8 rounded-lg font-bold text-sm sm:text-xs text-white transition-all active:scale-[0.97] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50">
                   {savingDireccion ? 'Guardando…' : 'Confirmar'}
                 </button>
                 <button onClick={cancelEdit} disabled={savingDireccion}
-                  className={`flex-1 h-8 rounded-lg font-bold text-xs border transition-all active:scale-[0.97] disabled:opacity-50 ${dm ? 'border-white/[0.1] text-zinc-400 hover:bg-white/[0.06]' : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100'}`}>
+                  className={`flex-1 h-11 sm:h-8 rounded-lg font-bold text-sm sm:text-xs border transition-all active:scale-[0.97] disabled:opacity-50 ${dm ? 'border-white/[0.1] text-zinc-400 hover:bg-white/[0.06]' : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100'}`}>
                   Cancelar
                 </button>
               </div>
@@ -270,51 +270,51 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
           ) : (
             <div className="flex items-start gap-1.5">
               <div className="flex-1 min-w-0">
-                <p className={`text-sm font-bold leading-snug ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{pedido.direccion?.texto}</p>
+                <p title={pedido.direccion?.texto} className={`text-[15px] sm:text-sm font-bold leading-snug break-words ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{direccionCorta(pedido.direccion?.texto)}</p>
                 {pedido.direccion?.referencias && (
                   <p className={`text-xs mt-0.5 ${dm ? 'text-zinc-500' : 'text-zinc-500'}`}>{pedido.direccion.referencias}</p>
                 )}
               </div>
               <button onClick={startEdit} title="Editar dirección"
-                className={`p-1.5 -m-1 rounded-lg flex-shrink-0 transition-colors active:scale-90 ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.08]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}>
-                <Pencil size={13}/>
+                className={`p-2.5 -m-1.5 sm:p-1.5 sm:-m-1 rounded-lg flex-shrink-0 transition-colors active:scale-90 ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.08]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}>
+                <Pencil size={15}/>
               </button>
             </div>
           )}
-          <div className="flex items-center gap-3 flex-wrap mt-2">
-            <button onClick={() => onToggleExpand(pedido.id)} className={`flex items-center gap-1 text-xs font-bold ${dm ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-700'}`}>
-              {expanded ? 'Ocultar mensaje' : 'Ver mensaje original'} {expanded ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
+          <div className="flex items-center gap-1.5 sm:gap-x-3 sm:gap-y-1 flex-wrap mt-2">
+            <button onClick={() => onToggleExpand(pedido.id)} className={`flex-shrink-0 flex items-center gap-1 h-8 sm:h-auto px-2.5 sm:px-0 rounded-full sm:rounded-none text-xs font-bold whitespace-nowrap ${dm ? 'bg-white/[0.05] sm:bg-transparent text-zinc-400 sm:text-zinc-500 hover:text-zinc-300' : 'bg-zinc-100 sm:bg-transparent text-zinc-500 sm:text-zinc-400 hover:text-zinc-700'}`}>
+              {expanded ? 'Ocultar mensaje' : 'Ver mensaje'} {expanded ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
             </button>
             {/* Pasar la parada al otro motomensajero: un toque, sin salir de la lista. Recalcula los
                 dos recorridos (ver handlePasarRepartidor). */}
             {otros.map(otro => (
               <button key={otro.id} onClick={() => onPasar(pedido, otro.id)} disabled={pasando}
                 title={`Pasar esta parada a ${otro.nombre} (sale ${otro.salida})`}
-                className={`flex items-center gap-1 text-xs font-bold transition-colors disabled:opacity-50 ${dm ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-500'}`}>
-                <Bike size={12}/> {pasando ? 'Pasando...' : `Pasar a ${otro.nombre}`}
+                className={`flex-shrink-0 flex items-center gap-1 h-8 sm:h-auto px-2.5 sm:px-0 rounded-full sm:rounded-none text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-50 ${dm ? 'bg-indigo-500/10 sm:bg-transparent text-indigo-400 hover:text-indigo-300' : 'bg-indigo-50 sm:bg-transparent text-indigo-600 hover:text-indigo-500'}`}>
+                <Bike size={12}/> {pasando ? 'Pasando...' : <><span className="sm:hidden">A {otro.nombre}</span><span className="hidden sm:inline">Pasar a {otro.nombre}</span></>}
               </button>
             ))}
             <button onClick={() => { setDia(mananaLocal()); setEligiendoDia(v => !v); }}
               title="Este pedido no sale hoy: pasarlo a otro día"
-              className={`flex items-center gap-1 text-xs font-bold transition-colors ${dm ? 'text-amber-400 hover:text-amber-300' : 'text-amber-600 hover:text-amber-500'}`}>
-              <CalendarClock size={12}/> Pasar a otro día
+              className={`flex-shrink-0 flex items-center gap-1 h-8 sm:h-auto px-2.5 sm:px-0 rounded-full sm:rounded-none text-xs font-bold whitespace-nowrap transition-colors ${dm ? 'bg-amber-500/10 sm:bg-transparent text-amber-400 hover:text-amber-300' : 'bg-amber-50 sm:bg-transparent text-amber-600 hover:text-amber-500'}`}>
+              <CalendarClock size={12}/> Otro día
             </button>
           </div>
           {eligiendoDia && (
             <div className={`flex flex-col gap-2 mt-2 p-2.5 rounded-xl ${dm ? 'bg-white/[0.04]' : 'bg-zinc-50'}`}>
               <label className={`text-xs font-semibold ${dm ? 'text-zinc-300' : 'text-zinc-700'}`}>¿Qué día sale este pedido?</label>
               <input type="date" value={dia} min={mananaLocal()} onChange={e => setDia(e.target.value)}
-                className={`h-10 border rounded-lg px-2.5 w-full text-sm outline-none ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100 [color-scheme:dark]' : 'bg-white border-zinc-200 text-zinc-900'}`} />
+                className={`h-11 sm:h-10 border rounded-lg px-2.5 w-full text-sm outline-none ${dm ? 'bg-[#101010] border-white/[0.07] text-zinc-100 [color-scheme:dark]' : 'bg-white border-zinc-200 text-zinc-900'}`} />
               <p className="text-[11px] leading-snug text-zinc-500">
                 Sale del recorrido de hoy y queda en «Programados» de /pedidos. Ese día vuelve solo al reparto.
               </p>
               <div className="flex gap-2">
                 <button onClick={confirmarDia} disabled={pasandoDia || !esFechaValida(dia) || dia < mananaLocal()}
-                  className="flex-1 h-8 rounded-lg font-bold text-xs text-white transition-all active:scale-[0.97] bg-amber-500 hover:bg-amber-400 disabled:opacity-50">
+                  className="flex-1 h-11 sm:h-8 rounded-lg font-bold text-sm sm:text-xs text-white transition-all active:scale-[0.97] bg-amber-500 hover:bg-amber-400 disabled:opacity-50">
                   {pasandoDia ? 'Pasando…' : (esFechaValida(dia) ? `Pasar al ${fechaSalidaCorta(dia)}` : 'Elegí el día')}
                 </button>
                 <button onClick={() => setEligiendoDia(false)} disabled={pasandoDia}
-                  className={`flex-1 h-8 rounded-lg font-bold text-xs border transition-all active:scale-[0.97] disabled:opacity-50 ${dm ? 'border-white/[0.1] text-zinc-400 hover:bg-white/[0.06]' : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100'}`}>
+                  className={`flex-1 h-11 sm:h-8 rounded-lg font-bold text-sm sm:text-xs border transition-all active:scale-[0.97] disabled:opacity-50 ${dm ? 'border-white/[0.1] text-zinc-400 hover:bg-white/[0.06]' : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100'}`}>
                   Cancelar
                 </button>
               </div>
@@ -324,7 +324,7 @@ function StopRow({ dm, pedido, index, locked, expanded, onToggleExpand, onBorrar
             <p className={`text-xs mt-2 whitespace-pre-wrap rounded-lg p-2.5 ${dm ? 'bg-white/[0.03] text-zinc-400' : 'bg-zinc-50 text-zinc-600'}`}>{pedido.mensaje}</p>
           )}
         </div>
-        <div className="flex flex-col items-center gap-1 flex-shrink-0">
+        <div className="flex flex-col items-center gap-2 sm:gap-1 flex-shrink-0">
           {locked ? (
             <div className="p-2"><Lock size={16} className="text-indigo-400"/></div>
           ) : (
@@ -758,65 +758,66 @@ export default function RepartoDeposito() {
   // Jero/depósito directo desde el celular. El resto del sistema sigue pidiendo clave.
 
   return (
-    <div className={`min-h-screen ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+    <div className={`reparto-movil min-h-screen ${dm ? 'bg-[#050505] text-zinc-100' : 'bg-slate-50 text-zinc-900'}`} style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
       <div className={`sticky top-0 z-20 border-b backdrop-blur-xl ${dm ? 'bg-[#101010]/90 border-white/[0.06]' : 'bg-white/90 border-zinc-200'}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="max-w-[1400px] mx-auto px-4 lg:max-w-none lg:mx-0 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-4 lg:max-w-none lg:mx-0 h-14 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link to="/pedidos" className={`p-2 -ml-2 rounded-lg transition-colors ${dm ? 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}><ArrowLeft size={18}/></Link>
             <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#6366f1' }}><Bike size={16} className="text-white" /></div>
-            <p className="font-black text-sm tracking-tight truncate">Reparto en Moto</p>
+            <p className="font-black text-[15px] sm:text-sm tracking-tight truncate">Reparto en Moto</p>
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
             <Link to="/pedidos/reparto/cierre-de-caja"
-              className={`h-9 px-3 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors ${dm ? 'text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1]' : 'text-zinc-700 bg-zinc-100 hover:bg-zinc-200'}`}>
-              <Wallet size={16}/> Cierre de caja
+              className={`h-10 sm:h-9 px-3 rounded-xl sm:rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors ${dm ? 'text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1]' : 'text-zinc-700 bg-zinc-100 hover:bg-zinc-200'}`}>
+              <Wallet size={16}/> <span className="sm:hidden">Caja</span><span className="hidden sm:inline">Cierre de caja</span>
             </Link>
             <button onClick={() => setDm(v => !v)} className={`p-2.5 rounded-lg transition-colors ${dm ? 'text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06]' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}>{dm ? <Sun size={17}/> : <Moon size={17}/>}</button>
           </div>
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-4 py-4 lg:max-w-none lg:mx-0 lg:flex lg:items-start lg:gap-6" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}>
+      <div className="max-w-[1400px] mx-auto px-3 sm:px-4 py-3 sm:py-4 lg:max-w-none lg:mx-0 lg:flex lg:items-start lg:gap-6" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}>
 
         {/* Columna izquierda: estado + lista de paradas (siempre visible, es lo que se usa en el celular).
             En pantallas grandes va pegada al borde izquierdo de la pantalla (el contenedor de arriba
             ya no está centrado con max-width en lg), con ancho fijo angosto tipo panel lateral. */}
-        <div className="max-w-lg mx-auto lg:mx-0 lg:max-w-none lg:w-[560px] lg:flex-shrink-0 space-y-4">
+        <div className="max-w-lg mx-auto lg:mx-0 lg:max-w-none lg:w-[560px] lg:flex-shrink-0 space-y-3 sm:space-y-4">
 
           {/* Solapas: de qué motomensajero se está viendo el recorrido. Cada una muestra cuántas
               paradas tiene ahora y si está en la calle, así se ve de un vistazo cómo viene cada uno
               sin tener que ir cambiando. */}
-          <div className="flex gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {REPARTIDORES.map(r => {
               const cantidad = (paradasPorRepartidor[r.id] || []).length;
               const suyoEnCalle = recorridos[r.id]?.estado === 'en_calle';
               const sel = r.id === repartidorSel;
               return (
                 <button key={r.id} onClick={() => setRepartidorSel(r.id)}
-                  className={`flex-1 rounded-2xl border p-3 text-left transition-all active:scale-[0.98] ${
+                  className={`min-w-0 rounded-2xl border p-2.5 sm:p-3 text-left transition-all active:scale-[0.98] ${
                     sel
                       ? (dm ? 'border-white/20 bg-white/[0.06]' : 'border-zinc-300 bg-white shadow-sm')
                       : (dm ? 'border-white/[0.06] bg-[#141414] opacity-70' : 'border-zinc-200 bg-zinc-50 opacity-80')
                   }`}>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: suyoEnCalle ? '#34d399' : r.color }}/>
-                    <span className={`text-sm font-black truncate ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{r.nombre}</span>
-                    <span className={`ml-auto text-xs font-black px-1.5 py-0.5 rounded-full ${dm ? 'bg-white/[0.08] text-zinc-300' : 'bg-zinc-100 text-zinc-600'}`}>{cantidad}</span>
+                  <div className="flex items-start sm:items-center gap-1.5 sm:gap-2">
+                    <span className="w-2 h-2 mt-1 sm:mt-0 rounded-full flex-shrink-0" style={{ background: suyoEnCalle ? '#34d399' : r.color }}/>
+                    <span className={`min-w-0 text-[13px] sm:text-sm font-black leading-tight break-words sm:truncate ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{r.nombre}</span>
+                    <span className={`ml-auto flex-shrink-0 text-xs font-black px-1.5 py-0.5 rounded-full ${dm ? 'bg-white/[0.08] text-zinc-300' : 'bg-zinc-100 text-zinc-600'}`}>{cantidad}</span>
                   </div>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">sale {r.salida} · {suyoEnCalle ? 'en la calle' : 'en el depósito'}</p>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 truncate">sale {r.salida}<span className="hidden sm:inline"> · {suyoEnCalle ? 'en la calle' : 'en el depósito'}</span></p>
+                  <p className={`sm:hidden text-[11px] font-bold mt-0.5 truncate ${suyoEnCalle ? 'text-emerald-500' : 'text-zinc-500'}`}>{suyoEnCalle ? 'En la calle' : 'En depósito'}</p>
                 </button>
               );
             })}
           </div>
 
           {/* Estado del repartidor: fundamental para saber si la parada 1 se puede mover */}
-          <div className={`rounded-2xl border p-4 flex items-center gap-3 ${enCalle ? (dm ? 'bg-emerald-500/[0.08] border-emerald-500/30' : 'bg-emerald-50 border-emerald-200') : (dm ? 'bg-[#141414] border-white/[0.07]' : 'bg-white border-zinc-200')}`}>
+          <div className={`rounded-2xl border p-3.5 sm:p-4 flex items-center gap-3 ${enCalle ? (dm ? 'bg-emerald-500/[0.08] border-emerald-500/30' : 'bg-emerald-50 border-emerald-200') : (dm ? 'bg-[#141414] border-white/[0.07]' : 'bg-white border-zinc-200')}`}>
             <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${enCalle ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'}`}/>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className={`text-sm font-black ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>{enCalle ? `${yo.nombre} está en la calle` : `${yo.nombre} está en el depósito`}</p>
-              <p className="text-[11px] text-zinc-500">{enCalle ? 'La parada 1 quedó fija — está yendo para ahí (se puede desbloquear abajo)' : 'Todavía no salió a repartir: se puede mover cualquier parada'}</p>
+              <p className="text-[11px] leading-snug text-zinc-500">{enCalle ? 'La parada 1 quedó fija: está yendo para ahí (se puede desbloquear abajo)' : 'Todavía no salió: se puede mover cualquier parada'}</p>
             </div>
-            <span className={`flex items-center gap-1.5 h-7 pl-2 pr-2.5 rounded-full text-[11px] font-bold flex-shrink-0 ml-auto ${
+            <span className={`flex items-center gap-1.5 h-7 pl-2 pr-2.5 rounded-full text-[11px] font-bold flex-shrink-0 ${
               repartidorActivo
                 ? (dm ? 'bg-emerald-500/10 text-emerald-400' : 'bg-emerald-100 text-emerald-700')
                 : (dm ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-200 text-zinc-600')
@@ -835,7 +836,7 @@ export default function RepartoDeposito() {
           ) : (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={stopsOrdenadas.map(p => p.id)} strategy={verticalListSortingStrategy}>
-                <div className={`rounded-3xl border overflow-hidden divide-y ${dm ? 'bg-[#141414] border-white/[0.07] divide-white/[0.07]' : 'bg-white border-zinc-200 divide-zinc-100'}`}>
+                <div className={`rounded-2xl sm:rounded-3xl border overflow-hidden divide-y ${dm ? 'bg-[#141414] border-white/[0.07] divide-white/[0.07]' : 'bg-white border-zinc-200 divide-zinc-100'}`}>
                   {stopsOrdenadas.map((p, i) => (
                     <StopRow key={p.id} dm={dm} pedido={p} index={i} locked={p.id === paradaCongeladaId}
                       expanded={expandedId === p.id} onToggleExpand={id => setExpandedId(cur => cur === id ? null : id)}
@@ -858,7 +859,7 @@ export default function RepartoDeposito() {
       </div>
 
       {toast && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 z-50 border max-w-[90vw] ${toast.type === 'error' ? 'bg-red-600/95 border-red-500 text-white' : 'bg-zinc-900/95 border-white/10 text-white'}`}>
+        <div style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }} className={`fixed left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 z-50 border max-w-[90vw] ${toast.type === 'error' ? 'bg-red-600/95 border-red-500 text-white' : 'bg-zinc-900/95 border-white/10 text-white'}`}>
           {toast.type === 'error' ? <XCircle size={16}/> : <CheckCircle size={16} className="text-emerald-400"/>}
           <span className="text-sm font-medium">{toast.message}</span>
         </div>
@@ -867,9 +868,9 @@ export default function RepartoDeposito() {
       {/* Motivo de borrado (hallazgo D3): reemplaza el window.confirm de antes, que no dejaba
           anotar por qué se borraba — quedaba siempre el mismo texto genérico en Cancelados. */}
       {cancelTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)' }} onClick={cerrarModalCancelar}>
-          <div onClick={e => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-2xl border p-5 flex flex-col gap-4 ${dm ? 'bg-[#141414] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" style={{ background: 'rgba(0,0,0,0.55)' }} onClick={cerrarModalCancelar}>
+          <div onClick={e => e.stopPropagation()} style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
+            className={`w-full max-w-sm rounded-t-3xl sm:rounded-2xl border p-5 flex flex-col gap-4 ${dm ? 'bg-[#141414] border-white/[0.1]' : 'bg-white border-zinc-200'}`}>
             <div>
               <h3 className={`font-bold text-base ${dm ? 'text-zinc-100' : 'text-zinc-900'}`}>Borrar pedido del reparto</h3>
               <p className={`text-sm mt-1 ${dm ? 'text-zinc-400' : 'text-zinc-500'}`}>{cancelTarget.direccion?.texto || 'Este pedido'} se va a cancelar. Contame por qué.</p>
