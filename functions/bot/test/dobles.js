@@ -53,7 +53,7 @@ const runTransaction = (fn) => {
   const tarea = transacciones.then(async () => {
     if (antesTransaccion) { const hook = antesTransaccion; antesTransaccion = null; hook(); }
     const cambios = [];
-    const resultado = await fn({ get: (ref) => ref.get(), set: (ref, data) => cambios.push(() => ref.set(data)) });
+    const resultado = await fn({ get: (ref) => ref.get(), set: (ref, data) => cambios.push(() => ref.set(data)), update: (ref, data) => cambios.push(() => ref.update(data)) });
     for (const guardar of cambios) await guardar();
     return resultado;
   });
@@ -128,7 +128,7 @@ function mockear(nombre, exp) {
   require.cache[resuelto] = { id: resuelto, filename: resuelto, loaded: true, exports: exp };
 }
 mockear("firebase-admin", fakeAdmin);
-mockear("firebase-functions", { https: { onRequest: (h) => h } });
+mockear("firebase-functions", { https: { onRequest: (...a) => a[a.length - 1] } });
 mockear("axios", fakeAxios);
 mockear("firebase-functions/v2/scheduler", { onSchedule: (_opciones, h) => h });
 const api = require("..");

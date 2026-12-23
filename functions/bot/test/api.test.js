@@ -1078,6 +1078,12 @@ async function main() {
     store["comprobantes/cw-" + hashCorto(url + "?otra")] = { ...suelto, urlFuente: url + "?otra", createdAt: LLEGO_RECIEN, pedidoId: null };
     const otraVez = await pedido({ ...datos, comprobanteUrl: undefined, idMensajeOrigen: "vincular-2" });
     ok("suelto: el mismo comprobante no paga un segundo pedido (y lo pide sin derivar)", !otraVez.body.ok && !otraVez.body.derivar && otraVez.body.requiereComprobante && /ya se usó/.test(otraVez.body.error), otraVez.body);
+    // Se cortó la respuesta y el cliente volvió a escribir (Gonzalo, conv. 100, 23/12): la compra ya cargada se reconoce.
+    const antesDeCargar = new Date(Date.parse(store["pedidos/" + cargado.body.pedidoId].createdAt) - 60000).toISOString();
+    const reintento = await pedido({ ...datos, comprobanteUrl: undefined, idMensajeOrigen: "vincular-2b", desdeCompra: antesDeCargar });
+    ok("reintento con otro mensaje: devuelve el pedido ya cargado y no pide otro comprobante", reintento.body.ok && reintento.body.reutilizado && reintento.body.pedidoId === cargado.body.pedidoId && /ya estaba cargada/.test(reintento.body.nota), reintento.body);
+    const compraNueva = await pedido({ ...datos, comprobanteUrl: undefined, idMensajeOrigen: "vincular-2c", desdeCompra: new Date(Date.parse(store["pedidos/" + cargado.body.pedidoId].createdAt) + 60000).toISOString() });
+    ok("reintento: una compra nueva no se confunde con la anterior", !compraNueva.body.ok && compraNueva.body.requiereComprobante, compraNueva.body);
     delete store["comprobantes/cw-" + hashCorto(url + "?otra")];
     const ajeno = await pedido({ ...datos, comprobanteUrl: undefined, telefono: "+5491100000001", idMensajeOrigen: "vincular-3" });
     ok("suelto: el comprobante de otro cliente no sirve", !ajeno.body.ok && /comprobante/.test(ajeno.body.error), ajeno.body);

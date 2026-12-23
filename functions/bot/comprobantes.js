@@ -180,11 +180,6 @@ async function comprobantesDeLaCompra(telefono, idConversacion, desde) {
   return lista;
 }
 
-async function vincularAlPedido(id, pedidoId) {
-  await db.collection("comprobantes").doc(id).update({ pedidoId })
-    .catch(() => { /* ya no existe: no hay nada que vincular */ });
-}
-
 // POST /agentGuardarComprobante — lo llama el bot con cada imagen o PDF que manda un cliente.
 // Body: { url, lectura, telefono, cliente, idConversacion, idMensaje, conEquipo }
 // conEquipo: llegó mientras la charla la atendía el equipo (asignada a una persona o el bot en pausa). Ese
@@ -317,6 +312,6 @@ const serveComprobante = functions.https.onRequest(async (req, res) => {
 });
 
 module.exports = {
-  TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido,
+  TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido,
   agentGuardarComprobante, agentComprobantesDeLaPausa, serveComprobante, cuentaRevisada,
 };

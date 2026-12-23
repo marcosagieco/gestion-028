@@ -1,7 +1,6 @@
 const functions = require("firebase-functions");
 const { onSchedule } = require("firebase-functions/v2/scheduler"); 
 const admin = require("firebase-admin");
-const { google } = require("googleapis"); 
 admin.initializeApp();
 
 const db = admin.firestore();
@@ -114,6 +113,8 @@ const https = require('https');
 // FUNCIONES PARA GOOGLE SHEETS
 // ==========================================
 async function getSheetsClient() {
+    // Se carga recién acá: pesa unos 95 MB y arriba de todo se los comía cada función, aunque no use Sheets.
+    const { google } = require("googleapis");
     const auth = new google.auth.GoogleAuth({
         keyFile: "service-account.json",
         scopes: ["https://www.googleapis.com/auth/spreadsheets"],

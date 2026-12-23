@@ -22,7 +22,7 @@ const { PAGO_LABEL, formaDePago, pagaAntes, descuentoDe, lineaEnTexto, lineaDesc
 const { PRECIO_ENVIO_SEGURO, CORREO, ubicar, armarDireccion, mismaDireccion, puedeRetirar, tramosFlash } = require("./envios");
 const { fechaBA, corta, opcionesMoto, elegirSalida, pedidosMoto, pedidosEnCola, salidaUber, uberALaHora, uberEnFecha, avisoDeHorario } = require("./salidas");
 const { esPedidoEnCurso, estaPagado, restriccionCambio } = require("./seguimiento");
-const { TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido, vincularAlPedido } = require("./comprobantes");
+const { TOLERANCIA_COMPROBANTE, comprobantesDeLaCompra, copiarAlPedido } = require("./comprobantes");
 const { SIN_TARIFA, flashConTarifa } = require("./uber");
 const { leerOperativo, envioGratisDe } = require("./campania");
 const { carritoAlCargarPedido } = require("./carritos");
@@ -107,6 +107,21 @@ async function inicioDeLaCompra(telefono, anterior, desdeCompra) {
   const ultimo = Math.max(0, ...pedidos.docs.map((d) => Date.parse(d.data().createdAt || "") || 0));
   const desde = Date.parse(desdeCompra || "");
   return Math.max(ultimo, Date.now() - 24 * 3600000, Number.isFinite(desde) ? desde - MARGEN_ANTES_DE_LA_COMPRA : 0);
+}
+
+// La compra en curso ya cargada, si el bot no se enteró (se cortó la respuesta y el cliente volvió a escribir, así
+// que el id del pedido ya no coincide). desdeCompra es el inicio de la ficha del bot, que arranca de cero después de
+// cada pedido: uno del bot en esta charla posterior a esa fecha es el de esta compra. Gonzalo (conv. 100, 23/12):
+// el pedido estaba guardado y el bot le pidió cinco veces los comprobantes porque figuraban usados.
+async function pedidoDeEstaCompra(telefono, idConversacion, desdeCompra) {
+  const desde = Date.parse(desdeCompra || "");
+  const conversacion = String(idConversacion || "").trim();
+  if (!telefono || !conversacion || !Number.isFinite(desde)) return null;
+  const snap = await db.collection("pedidos").where("telefono", "==", telefono).get();
+  return snap.docs.find((d) => {
+    const p = d.data();
+    return p.origen === "bot_n8n" && p.estado !== "cancelado" && String(p.idConversacion || "") === conversacion && Date.parse(p.createdAt || "") >= desde;
+  }) || null;
 }
 
 // Por qué un comprobante de la compra no sirve para pagarla (null si sirve). Los datos del pago salen
@@ -196,6 +211,11 @@ async function procesarPedido(entrada) {
     const id = idDelPedidoNuevo(entrada, telefono);
     const existente = id ? await db.collection("pedidos").doc(`bot-${id}`).get() : null;
     if (existente?.exists) return ok({ pedidoId: existente.id, mensaje: existente.data().mensaje, total: existente.data().total, reutilizado: true });
+    const cargado = await pedidoDeEstaCompra(telefono, entrada.idConversacion, entrada.desdeCompra);
+    if (cargado) {
+      return ok({ pedidoId: cargado.id, mensaje: cargado.data().mensaje, total: cargado.data().total, reutilizado: true,
+        nota: "Esta compra ya estaba cargada con su pago: confirmásela al cliente y no le pidas otro comprobante. El mensaje es el pedido como quedó; si después de cargarlo pidió un cambio, hacelo con modificar_pedido y este pedidoId." });
+    }
   }
   const envioAnterior = anterior && (anterior.datosCorreo ? "correo" : anterior.tipoEnvio);
   const b = anterior ? { ...anterior, tipoEnvio: envioAnterior, ...entrada } : { ...entrada };
@@ -447,6 +467,13 @@ async function procesarPedido(entrada) {
       const pagoSnap = await tx.get(refPago);
       if (pagoSnap.exists && pagoSnap.data().pedidoId !== ref.id) return { pagoRepetido: true };
     }
+    // Los comprobantes usados quedan vinculados en el mismo guardado que el pedido: si después se corta algo, no
+    // queda un pago usado sin su pedido.
+    const refsUsados = [];
+    for (const c of usados) {
+      const refUsado = db.collection("comprobantes").doc(c.id);
+      if ((await tx.get(refUsado)).exists) refsUsados.push(refUsado);
+    }
     if (refAnterior) {
       if (!restriccionCambio(actual).permitido) return { bloqueado: restriccionCambio(actual) };
       // Si el depósito lo armó o lo cambió mientras tanto, se vuelve a mirar antes de pisarlo.
@@ -462,6 +489,7 @@ async function procesarPedido(entrada) {
       if (!elegirSalida(disponibles, cuando, despachoMayorista)) return { sinCupo: true };
       tx.set(lock, { version: Number(lockSnap.exists ? lockSnap.data().version : 0) + 1 });
     }
+    for (const refUsado of refsUsados) tx.update(refUsado, { pedidoId: ref.id });
     for (const refPago of refsPago) tx.set(refPago, { pedidoId: ref.id, telefono, createdAt: ahora });
     // Un pedido armado que cambia vuelve a pendiente: el paquete que armó el depósito ya no es este.
     tx.set(ref, refAnterior ? {
@@ -480,8 +508,7 @@ async function procesarPedido(entrada) {
   if (resultado.sinCupo) return error(409, "la tanda elegida ya no esta disponible: consulta las salidas y pide elegir otra");
   if (resultado.reutilizado) return ok({ pedidoId: ref.id, mensaje: resultado.reutilizado.mensaje, total: resultado.reutilizado.total, reutilizado: true });
 
-  // La foto de cada comprobante queda en el pedido (la del principal y la de cada adicional) y cada
-  // comprobante usado queda vinculado al pedido.
+  // La foto de cada comprobante queda en el pedido (la del principal y la de cada adicional).
   if (principal) {
     const imagen = await copiarAlPedido(principal.urlFuente, ref.id);
     if (imagen) await ref.update({ comprobanteImagen: imagen });
@@ -495,7 +522,6 @@ async function procesarPedido(entrada) {
       });
     }
   }
-  for (const c of usados) await vincularAlPedido(c.id, ref.id);
   // Un pedido nuevo cierra el carrito de la web de ese teléfono: recuperado si se le había escrito (carritos.js).
   if (!refAnterior) await carritoAlCargarPedido(telefono, ref.id, total).catch((e) => console.error("[carritos]", e));
   const notas = [pagoDeMas ? `El cliente transfirió ${pesos(pagoDeMas)} de más: avisale que quedó anotado y que el equipo se lo devuelve.` : "", avisoSinContar.trim()].filter(Boolean);
