@@ -20,7 +20,10 @@ const normalizar = (texto) =>
 // "combo" tampoco distingue un producto: en las listas va en el título de la sección ("COMBOS
 // DISPONIBLES"), no en el nombre de cada combo.
 const PALABRAS_VACIAS = new Set(["de", "del", "la", "el", "los", "las", "con", "a", "x", "combo", "combos"]);
-const palabras = (texto) => normalizar(texto).split(" ").filter((p) => p && !PALABRAS_VACIAS.has(p));
+// Los clientes dicen ml, g o mg por igual para el tamaño ("el de 8mg" es el SHOORMZ 8ML; Lucio, 23/12): al comparar
+// valen lo mismo. No va en normalizar porque de ahí sale la clave con la que la web cruza el stock.
+const unificarMedida = (t) => t.replace(/\b(\d+) ?(?:ml|mg|g|gr|grs|gramos?|miligramos?|mililitros?)\b/g, "$1ml");
+const palabras = (texto) => unificarMedida(normalizar(texto)).split(" ").filter((p) => p && !PALABRAS_VACIAS.has(p));
 
 const sinEmojis = (linea) => linea.replace(/[^\p{L}\p{N}\s.,&'’%-]/gu, " ").replace(/\s+/g, " ").trim();
 

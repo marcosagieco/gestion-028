@@ -705,6 +705,11 @@ async function main() {
     paginasWeb["https://028import.com/producto/elfbar-ice-king-peach"] = ld(peach);
     const act = await llamar(api.agentActualizarInfoWeb, { method: "POST", body: {} });
     ok("web: actualiza leyendo el sitemap y salteando las páginas que fallan", act.body.ok && act.body.productos === 1 && act.body.paginas === 2 && store["settings/infoWeb"].productos[0].sabor === "PEACH", act.body);
+    // ml, g y mg son lo mismo para el cliente (Lucio, 23/12: "este tiene 8mg?" por el SHOORMZ 8ML).
+    for (const consulta of ["dozo 2.5g", "dozo 2.5ml", "dozo 2.5 mg", "2.5 gramos"]) {
+      const r = await llamar(api.agentBuscarCatalogo, { query: { consulta } });
+      ok(`medida: «${consulta}» encuentra el de 2.5G`, r.body.resultados?.length === 1 && /DOZO/.test(r.body.resultados[0].nombre), r.body);
+    }
     const busqueda = await llamar(api.agentBuscarCatalogo, { query: { consulta: "ice king peach" } });
     const ice = busqueda.body.resultados.find((x) => /ice king/i.test(x.nombre));
     ok("web: buscar_catalogo suma la info de la web al modelo", ice?.infoWeb && /850 mAh/.test(ice.infoWeb.modelo), busqueda.body);
